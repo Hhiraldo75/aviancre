@@ -196,3 +196,34 @@ describe('ratioBand', () => {
     expect(ratioBand(undefined)).toBe('no-assessment')
   })
 })
+
+describe('estimateParcel with the lot’s taxes', () => {
+  it('uses the before-tax benchmark plus the taxes per rentable SF (industrial, NNN: vacant share only)', () => {
+    // $1.50/SF before taxes + $20,000 ÷ 9,500 SF.
+    const r = estimated(parcel({ taxes: 20_000 }))
+    const [line] = r.components[0].options
+    expect(line.taxes).toMatchObject({ value: 20_000, source: 'public', sourceName: 'City of Providence Open Data – 2025 Property Tax Roll' })
+    expect(line.opex).toMatchObject({ source: 'estimated' })
+    expect(line.opex.value).toBeCloseTo(1.5 + 20_000 / 9_500, 9)
+    expect(line.opex.notes).toMatch(/^\$1\.50\/SF before property taxes \+ \$2\.11\/SF property taxes \(\$20,000 a year/)
+    expect(line.landlordOpex).toBeCloseTo(9_500 * 0.043 * (1.5 + 20_000 / 9_500), 6) // $1,472.75
+    expect(r.noi.notes).toMatch(/with the lot’s property taxes from the tax roll/)
+  })
+  it('makes the landlord carry all of it on full-service office', () => {
+    const r = estimated(parcel({ landUseCode: '6', taxes: 25_000, neighborhood: 'Downtown', point: SUBMARKETS.downtown.center, osm: { office: 3, retail: 0 } }))
+    expect(r.components[0].options[0].landlordOpex).toBeCloseTo(8_500 * 7.25 + 25_000, 6)
+  })
+  it('splits a mixed-use lot’s taxes by gross area between the apartments and the commercial space', () => {
+    const r = estimated(parcel({ landUseCode: '04-05U', units: 3, gba: 5_000, taxes: 10_000, neighborhood: 'Fox Point', point: SUBMARKETS['fox-point'].center, osm: { office: 0, retail: 2 } }))
+    const [apartments, commercial] = r.components.map((c) => c.options[0])
+    expect(apartments.taxes).toMatchObject({ value: 6_000, source: 'estimated' })
+    expect(commercial.taxes).toMatchObject({ value: 4_000, source: 'estimated' })
+    expect(apartments.opex.value).toBeCloseTo(5_800 + 2_000, 9)
+    expect(commercial.opex.value).toBeCloseTo(3.5 + 4_000 / 1_800, 9)
+  })
+  it('keeps the all-in benchmark without them', () => {
+    const [line] = estimated(parcel()).components[0].options
+    expect(line.taxes).toBeUndefined()
+    expect(line.opex.value).toBe(3.25)
+  })
+})

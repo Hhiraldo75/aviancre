@@ -24,6 +24,13 @@ describe('committed citywide snapshot', () => {
     expect(snapshot.parcels.every((p) => p.point.every(Number.isFinite))).toBe(true)
   })
 
+  it('has the tax roll’s annual taxes for every lot, about the commercial rate on its assessment', () => {
+    expect(snapshot.meta.coverage.withTaxes).toBe(snapshot.parcels.filter((p) => p.taxes !== undefined).length)
+    expect(snapshot.parcels.every((p) => p.taxes !== undefined && p.taxes >= 0)).toBe(true)
+    const rates = snapshot.parcels.filter((p) => p.taxes && p.assessed).map((p) => p.taxes! / p.assessed!).sort((a, b) => a - b)
+    expect(rates[Math.floor(rates.length / 2)]).toBeCloseTo(0.0292, 4)
+  })
+
   it('has outlines only for parcels in the snapshot', () => {
     const pins = new Set(snapshot.parcels.map((p) => p.pin))
     expect(Object.keys(outlines).every((pin) => pins.has(pin))).toBe(true)

@@ -31,10 +31,10 @@ const hood = { name: 'Olneyville', geometry: square(-71.45, 41.81, 0.05) }
 describe('joinParcels', () => {
   const taxRows = [
     // A commercial condo: two commercial units on plat 20 lot 38, plus a third the roll classes otherwise.
-    tax(20, 38, '24', 400_000, { unit: '0001' }),
-    tax(20, 38, '24', 600_000, { unit: '0002' }),
+    tax(20, 38, '24', 400_000, { unit: '0001', total_taxes: '11680.00' }),
+    tax(20, 38, '24', 600_000, { unit: '0002', total_taxes: '17520.00' }),
     // An industrial lot with a duplicated city row and an OSM shop.
-    tax(21, 5, '7', 900_000),
+    tax(21, 5, '7', 900_000, { total_taxes: '26280.00' }),
     // On the roll but missing from the city parcel layer: placed at its tax-roll point.
     tax(22, 9, '6', 300_000, { property_location: { coordinates: [-71.43, 41.83] } }),
     // Not commercial: ignored.
@@ -64,6 +64,12 @@ describe('joinParcels', () => {
     expect(byPin['240001'].gba).toBe(4_000)
   })
 
+  it('sums the annual taxes over the lot’s records, and leaves them out when the roll has none', () => {
+    expect(byPin['200038'].taxes).toBe(29_200)
+    expect(byPin['210005'].taxes).toBe(26_280)
+    expect(byPin['220009']).not.toHaveProperty('taxes')
+  })
+
   it('counts a repeated city row once, and OSM features inside the parcel', () => {
     expect(byPin['210005']).toMatchObject({ gba: 12_000, floors: 2, neighborhood: 'Olneyville', osm: { office: 0, retail: 1 } })
     expect(outlines['210005']).toBeDefined()
@@ -91,6 +97,7 @@ describe('joinParcels', () => {
     expect(report).toMatchObject({
       inSnapshot: 4,
       withBuildingArea: 3,
+      withTaxes: 2,
       estimated: 3,
       skipped: { 'no-building-area': 1, 'vacant-land': 0, utility: 0, 'not-commercial': 0, 'no-income': 0 },
       officeRetail: { office: 0, retail: 0, blend: 2 },

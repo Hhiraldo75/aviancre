@@ -115,14 +115,16 @@ function unitRows(features: Feature[], taxUnits: string[]): Record<string, unkno
 
 const positive = (n: number | undefined) => (n !== undefined && n > 0 ? n : undefined)
 
-export function joinParcels(input: {
-  taxRows: TaxRollRow[]
-  gisFeatures: Feature[]
-  neighborhoods: Neighborhood[]
-  osm: OsmFeature[]
-}): JoinResult {
+/** A lot's annual taxes, summed over its tax-roll records; undefined when no record has an amount. */
+export function lotTaxes(rows: TaxRollRow[]): number | undefined {
+  const amounts = rows.map((r) => num(r, 'total_taxes')).filter((n) => n !== undefined)
+  return amounts.length ? Math.round(amounts.reduce((s, n) => s + n, 0) * 100) / 100 : undefined
+}
+
+/** The tax roll's commercial records by city parcel PIN. */
+export function commercialLots(taxRows: TaxRollRow[]): Map<string, TaxRollRow[]> {
   const lots = new Map<string, TaxRollRow[]>()
-  for (const r of input.taxRows) {
+  for (const r of taxRows) {
     if (!decodeLandUse(str(r, 'class'))?.isCommercial) continue
     const plat = num(r, 'plat')
     const lot = num(r, 'lot')
@@ -130,6 +132,16 @@ export function joinParcels(input: {
     const pin = platLotToPin(plat, lot)
     lots.set(pin, [...(lots.get(pin) ?? []), r])
   }
+  return lots
+}
+
+export function joinParcels(input: {
+  taxRows: TaxRollRow[]
+  gisFeatures: Feature[]
+  neighborhoods: Neighborhood[]
+  osm: OsmFeature[]
+}): JoinResult {
+  const lots = commercialLots(input.taxRows)
 
   const gisByPin = new Map<string, Feature[]>()
   for (const f of input.gisFeatures) {
@@ -179,6 +191,7 @@ export function joinParcels(input: {
       address: str(main, 'formated_address') ?? parsed.find((p) => p.address)?.address?.value ?? `Plat ${num(main, 'plat')} lot ${num(main, 'lot')}`,
       landUseCode,
       assessed: assessed > 0 ? assessed : undefined,
+      taxes: lotTaxes(rows),
       gba: unitSum('GrBldgArea') && Math.round(unitSum('GrBldgArea')!),
       landSF: landSF.length ? Math.max(...landSF) : undefined,
       yearBuilt: years.length ? Math.min(...years) : undefined,

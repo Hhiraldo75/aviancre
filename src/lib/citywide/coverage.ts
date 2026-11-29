@@ -9,6 +9,8 @@ import type { CitywideParcel } from './types'
 export interface CoverageReport extends JoinStats {
   inSnapshot: number
   withBuildingArea: number
+  /** Lots with the tax roll's annual taxes; the rest are estimated with the all-in expense benchmark. */
+  withTaxes: number
   /** Apartment and mixed-use lots, and how many of them have the city's unit count. */
   housingLots: number
   withUnitCount: number
@@ -49,6 +51,7 @@ export function coverageReport(stats: JoinStats, parcels: CitywideParcel[], resu
     ...stats,
     inSnapshot: parcels.length,
     withBuildingArea: parcels.filter((p) => p.gba).length,
+    withTaxes: parcels.filter((p) => p.taxes !== undefined).length,
     housingLots: housing.length,
     withUnitCount: housing.filter((p) => p.units).length,
     estimated,
@@ -73,6 +76,7 @@ export function coverageLines(r: CoverageReport): string[] {
     `| Left out: no outline and no tax-roll point | ${n(r.noLocation)} |`,
     `| In the snapshot | ${n(r.inSnapshot)} |`,
     `| With building area | ${n(r.withBuildingArea)}${share(r.withBuildingArea, r.inSnapshot)} |`,
+    `| With the tax roll's annual taxes | ${n(r.withTaxes)}${share(r.withTaxes, r.inSnapshot)} |`,
     `| Apartments and mixed use with a unit count | ${n(r.withUnitCount)} of ${n(r.housingLots)} |`,
     `| **Estimated** | **${n(r.estimated)}**${share(r.estimated, r.inSnapshot)} |`,
     ...(Object.entries(r.skipped) as [SkipReason, number][]).filter(([, c]) => c > 0).map(([k, c]) => `| Skipped: ${SKIP_REASONS[k]} | ${n(c)} |`),

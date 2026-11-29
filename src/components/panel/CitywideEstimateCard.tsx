@@ -87,7 +87,8 @@ export default function CitywideEstimateCard({ row }: { row: ScreeningRow }) {
       <Note>
         {SCREENING_LABEL}: class B benchmark rent, vacancy, expenses and cap rate applied to public building data, with rentable
         area an assumed share of gross building area{r.type === 'mixed-use' ? ` and ${fmt.int(AVG_UNIT_SF)} SF per apartment` : ''}.
-        None of this property's own rents, leases or expenses are in it. Vs peers divides its estimate ÷ assessed by the median
+        None of this property's own rents, leases or expenses are in it, except its property taxes from the tax roll where the
+        snapshot has them. Vs peers divides its estimate ÷ assessed by the median
         for its property type. Use it to choose where to look; underwrite before relying on a number.
       </Note>
     </Card>
@@ -107,7 +108,7 @@ function LineTable({ line: l, heading }: { line: EstimateLine; heading?: string 
     ['Potential income', fmt.usd(l.potentialIncome)],
     [`Vacancy ${fmt.pct(l.vacancyRate.value)}`, `−${fmt.usd(l.vacancyLoss)}`, <SourceBadge data={l.vacancyRate} />],
     [
-      `Expenses ${perUnit ? `${fmt.usd(l.opex.value)}/unit` : `${fmt.usdCents(l.opex.value)}/SF`}${l.leaseType ? `, ${LEASE_LABELS[l.leaseType]}` : ''}`,
+      `Expenses ${perUnit ? `${fmt.usd(l.opex.value)}/unit` : `${fmt.usdCents(l.opex.value)}/SF`}${l.taxes ? ' incl. taxes' : ''}${l.leaseType ? `, ${LEASE_LABELS[l.leaseType]}` : ''}`,
       `−${fmt.usd(l.landlordOpex)}`,
       <SourceBadge data={l.opex} />,
     ],

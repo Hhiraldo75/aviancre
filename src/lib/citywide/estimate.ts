@@ -1,6 +1,7 @@
 import type { BenchmarkType, Confidence, LeaseType, Pct, Sourced, SubmarketBenchmark } from '../../types'
 import { METRO_BENCHMARKS, SUBMARKETS } from '../../data/submarkets'
 import { PVD_SOURCE } from '../../services/providenceGis'
+import { TAX_ROLL_SOURCE } from '../../services/providenceOpenData'
 import { fmt } from '../format'
 import { decodeLandUse } from '../landUse'
 import { LANDLORD_OPEX_SHARE, QUICK_ASSUMPTIONS } from '../quickFinancials'
@@ -14,7 +15,8 @@ import type { CitywideParcel } from './types'
  * The year-1 NOI follows the quick financials' rules (`yearOneNOI`): income at
  * the class B benchmark rent, less benchmark vacancy, landlord operating
  * expenses by lease structure and the management fee; value is NOI ÷ the
- * benchmark cap rate. It points an analyst at parcels worth a look; it is not
+ * benchmark cap rate. Expenses are the before-tax benchmark plus the lot's
+ * taxes from the tax roll, or the all-in benchmark when the lot has none. It points an analyst at parcels worth a look; it is not
  * an appraisal.
  */
 
@@ -117,8 +119,10 @@ export interface EstimateLine {
   potentialIncome: number
   vacancyRate: Sourced<Pct>
   vacancyLoss: number
-  /** $/SF/yr, or $/unit/yr for apartments. */
+  /** $/SF/yr, or $/unit/yr for apartments: the before-tax benchmark plus `taxes` spread over the space, or the all-in benchmark. */
   opex: Sourced<number>
+  /** This space's share of the lot's annual taxes, when the snapshot has them. */
+  taxes?: Sourced<number>
   leaseType?: LeaseType
   landlordOpex: number
   managementFee: number
@@ -188,12 +192,28 @@ export function rentableArea(gross: Sourced<number>, key: EfficiencyKey): { quan
   return { quantity, area: { gross, efficiency } }
 }
 
-/** Year-1 NOI and value for one space, by `yearOneNOI`'s rules; `area` when the space is priced by its rentable area. */
+/** The before-tax benchmark plus taxes per unit or SF; the all-in benchmark without taxes. */
+function opexWithTaxes(b: SubmarketBenchmark, q: number, isMF: boolean, taxes: Sourced<number> | undefined): Sourced<number> {
+  if (!taxes) return b.opexPerYear
+  const bench = b.opexExTaxPerYear
+  const perTax = q > 0 ? taxes.value / q : 0
+  const per = (x: number) => (isMF ? `${fmt.usd(x)}/unit` : `${fmt.usdCents(x)}/SF`)
+  return estimate(bench.value + perTax, `${bench.sourceName}, plus the lot's property taxes`, {
+    confidence: bench.confidence,
+    notes: `${per(bench.value)} before property taxes + ${per(perTax)} property taxes (${fmt.usd(taxes.value)} a year: ${taxes.sourceName}).`,
+  })
+}
+
+/**
+ * Year-1 NOI and value for one space, by `yearOneNOI`'s rules; `area` when the
+ * space is priced by its rentable area, `taxes` its share of the lot's taxes.
+ */
 export function estimateLine(
   type: BenchmarkType,
   quantity: Sourced<number>,
   market: MarketAssignment,
   area?: EstimateLine['area'],
+  taxes?: Sourced<number>,
 ): EstimateLine {
   const found = benchmarkIn(market, type)
   const b = found.benchmark
@@ -206,8 +226,9 @@ export function estimateLine(
   })
   const q = quantity.value
   const vacancy = b.vacancyRate.value
-  const opex = b.opexPerYear.value
   const isMF = type === 'multifamily'
+  const opexRate = opexWithTaxes(b, q, isMF, taxes)
+  const opex = opexRate.value
   const potentialIncome = isMF ? q * rent.value * 12 : q * rent.value
   const leaseType = isMF ? undefined : LEASE_TYPE[type]
   // Apartments: the landlord pays every unit's opex. Commercial: leased space by lease type, vacant space in full.
@@ -225,7 +246,8 @@ export function estimateLine(
     potentialIncome,
     vacancyRate: b.vacancyRate,
     vacancyLoss,
-    opex: b.opexPerYear,
+    opex: opexRate,
+    ...(taxes ? { taxes } : {}),
     leaseType,
     landlordOpex,
     managementFee,
@@ -290,13 +312,24 @@ export function estimateParcel(p: CitywideParcel): CitywideResult {
   // Lowered to low when the type or the space split is a guess.
   let guessed = false
 
+  /** A space's share of the lot's taxes, by its share of gross building area. */
+  const taxesOn = (grossArea: number): Sourced<number> | undefined => {
+    if (p.taxes === undefined) return undefined
+    if (grossArea >= p.gba!) return fromPublic(p.taxes, TAX_ROLL_SOURCE)
+    const share = grossArea / p.gba!
+    return estimate(p.taxes * share, `Lot's property taxes × this space's share of gross building area (${fmt.pctShort(share)})`, {
+      notes: `${fmt.usd(p.taxes)} a year (${TAX_ROLL_SOURCE}), split by gross area.`,
+    })
+  }
+
   /** Office, retail or both (averaged); `inMixedUse` takes the mixed-use rentable share. */
   const commercialComponent = (label: string, grossArea: Sourced<number>, inMixedUse: boolean): EstimateComponent => {
     typeNotes.push(commercial.note)
     if (commercial.type === 'commercial') guessed = true
     const { quantity, area } = rentableArea(grossArea, inMixedUse ? 'mixedUseCommercial' : commercial.type)
     const types: BenchmarkType[] = commercial.type === 'commercial' ? ['office', 'retail'] : [commercial.type]
-    return { label, options: types.map((t) => estimateLine(t, quantity, market, area)) }
+    const taxes = taxesOn(grossArea.value)
+    return { label, options: types.map((t) => estimateLine(t, quantity, market, area, taxes)) }
   }
 
   const components: EstimateComponent[] = []
@@ -307,14 +340,15 @@ export function estimateParcel(p: CitywideParcel): CitywideResult {
   }
   if (type === 'industrial') {
     const { quantity, area } = rentableArea(gross, 'industrial')
-    components.push({ label: 'Industrial space', options: [estimateLine('industrial', quantity, market, area)] })
+    components.push({ label: 'Industrial space', options: [estimateLine('industrial', quantity, market, area, taxesOn(p.gba))] })
   } else if (type === 'multifamily') {
-    components.push({ label: 'Apartments', options: [estimateLine('multifamily', units!.units, market)] })
+    components.push({ label: 'Apartments', options: [estimateLine('multifamily', units!.units, market, undefined, taxesOn(p.gba))] })
   } else if (type === 'mixed-use') {
     if (units) {
       const n = units.units.value
       const commercialSF = p.gba - n * AVG_UNIT_SF
-      components.push({ label: 'Apartments', options: [estimateLine('multifamily', units.units, market)] })
+      const apartmentTaxes = taxesOn(commercialSF > 0 ? n * AVG_UNIT_SF : p.gba)
+      components.push({ label: 'Apartments', options: [estimateLine('multifamily', units.units, market, undefined, apartmentTaxes)] })
       if (commercialSF > 0) {
         typeNotes.push(`Split: ${unitsText(n)} × ${fmt.int(AVG_UNIT_SF)} SF as apartments, the other ${fmt.sf(commercialSF)} as commercial`)
         const space = estimate(commercialSF, `Gross building area − ${unitsText(n)} × ${fmt.int(AVG_UNIT_SF)} SF`, {
@@ -359,7 +393,10 @@ export function estimateParcel(p: CitywideParcel): CitywideResult {
     typeNotes,
     market,
     components,
-    noi: estimate(noi, ESTIMATE_SOURCE, { confidence, notes: `Year-1 NOI at benchmark rent, vacancy and expenses. ${methodNote}` }),
+    noi: estimate(noi, ESTIMATE_SOURCE, {
+      confidence,
+      notes: `Year-1 NOI at benchmark rent, vacancy and expenses${p.taxes !== undefined ? ', with the lot’s property taxes from the tax roll' : ''}. ${methodNote}`,
+    }),
     value: estimate(value, ESTIMATE_SOURCE, {
       confidence,
       range,

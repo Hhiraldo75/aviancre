@@ -17,6 +17,8 @@ export interface CitywideParcel {
   landUseCode: string
   /** 2025 tax roll total assessment, summed over the lot's commercial records. */
   assessed?: number
+  /** 2025 tax roll annual taxes, summed over the same records (0 where the roll bills none). */
+  taxes?: number
   /** City gross building area, summed over condo units. */
   gba?: number
   landSF?: number
@@ -42,6 +44,8 @@ export interface SnapshotSource {
 export interface CitywideSnapshot {
   meta: {
     generatedAt: ISODate
+    /** When the taxes were added to a snapshot pulled before they were (`npm run citywide:refresh -- --taxes-only`). */
+    taxesAddedAt?: ISODate
     sources: SnapshotSource[]
     coverage: CoverageReport
   }
