@@ -46,6 +46,7 @@ import {
   isImportedDeal,
   OSM_TILES_SOURCE,
   parcelFacts,
+  placedDealTaxes,
   withoutPlacement,
   withPlacement,
   withValidPlacement,
@@ -454,15 +455,22 @@ function swapT12(s: AppState, propertyId: string, statement: T12Statement | null
   const base = withoutT12(old)
   const next = statement ? withT12(base, statement) : base
   const properties = s.properties.map((p) => (p.id === propertyId ? next : p))
-  const edits = s.assumptionEdits[propertyId]
-  if (!edits) return { t12s, properties }
+  return { t12s, properties, ...reconcileCurrentEdits(s, old, next) }
+}
+
+/**
+ * The property's current edits once its expense lines change (a T-12 loaded or
+ * removed, a deal placed on a parcel with taxes or taken off it), with the
+ * notice saying what happened to them; nothing when they still fit.
+ */
+function reconcileCurrentEdits(s: AppState, old: Property, next: Property): Partial<AppState> {
+  const edits = s.assumptionEdits[next.id]
+  if (!edits) return {}
   const r = reconcileExpenseEdits(next, s.asOf, edits, expenseLineLabels(defaultsFor(old, s.asOf)))
-  if (!r.notice) return { t12s, properties }
+  if (!r.notice) return {}
   return {
-    t12s,
-    properties,
-    assumptionEdits: { ...s.assumptionEdits, [propertyId]: r.edits },
-    assumptionNotices: { ...s.assumptionNotices, [propertyId]: r.notice },
+    assumptionEdits: { ...s.assumptionEdits, [next.id]: r.edits },
+    assumptionNotices: { ...s.assumptionNotices, [next.id]: r.notice },
   }
 }
 
@@ -742,6 +750,10 @@ export const useAppStore = create<AppState>()((set, get) => ({
       if (!current()) return
       // Streets and other unnumbered polygons in the parcel layer have no PIN (`parseParcelFeature` gives 'unknown').
       if (!parcel?.geometry || parcel.pin === 'unknown') throw new Error('No city parcel there. Click directly on a building or lot.')
+      // The tax roll's bill for the parcel; without it, taxes are estimated from the parcel layer's assessed value.
+      const record = await lookupTaxRecordByPin(parcel.pin, lng, lat, gisController.signal).catch(() => null)
+      if (!current()) return
+      const deal = get().properties.find((x) => x.id === id)
       inFlight = null
       set({
         placementRequest: {
@@ -752,7 +764,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
           method,
           point: interiorPoint(parcel.geometry),
           parcel: parcel.geometry,
-          facts: parcelFacts(parcel, overlays),
+          facts: parcelFacts(parcel, overlays, deal && placedDealTaxes(deal, record, parcel)),
         },
       })
     } catch (err) {
@@ -786,10 +798,11 @@ export const useAppStore = create<AppState>()((set, get) => ({
     const footprint = outline
       ? fromPublic(outline.ring, OSM_TILES_SOURCE, placedAt)
       : fromPublic(parcelOutline(request.parcel), PVD_SOURCE, placedAt)
-    const properties = s.properties.map((x) => (x.id === p.id ? withPlacement(p, placement, request.point, footprint, request.facts) : x))
+    const placed = withPlacement(p, placement, request.point, footprint, request.facts)
+    const properties = s.properties.map((x) => (x.id === p.id ? placed : x))
     // The old parcel's record no longer applies; the panel loads the new one.
     cancelDealRecord()
-    set({ properties, dealRecord: null })
+    set({ properties, dealRecord: null, ...reconcileCurrentEdits(s, p, placed) })
     get().select(p.id)
     return saveImportedDeals(properties)
   },
@@ -798,8 +811,9 @@ export const useAppStore = create<AppState>()((set, get) => ({
     const p = get().properties.find((x) => x.id === id)
     if (!p?.importedFrom || !p.location.placement) return true
     cancelDealRecord()
-    const properties = get().properties.map((x) => (x.id === id ? withoutPlacement(x) : x))
-    set({ properties, dealRecord: null })
+    const unplaced = withoutPlacement(p)
+    const properties = get().properties.map((x) => (x.id === id ? unplaced : x))
+    set({ properties, dealRecord: null, ...reconcileCurrentEdits(get(), p, unplaced) })
     return saveImportedDeals(properties)
   },
   toggleCitywide: () => {

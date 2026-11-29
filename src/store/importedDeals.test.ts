@@ -12,6 +12,7 @@ import {
   hasFileAddress,
   isImportedDeal,
   parcelFacts,
+  placedDealTaxes,
   propertyFromDealFile,
   withoutPlacement,
   withPlacement,
@@ -21,8 +22,10 @@ import { parseRentRoll } from '../lib/rentRollImport'
 import { readT12, statementFrom } from '../lib/t12Read'
 import { fromPublic } from '../lib/sourced'
 import { analystExport } from '../lib/underwriting/analystExport'
+import { DEFAULT_EXPENSE_LABEL, defaultAssumptions, EX_TAX_EXPENSE_LABEL, PROPERTY_TAX_LABEL } from '../lib/underwriting/defaults'
+import { assumptionsFor } from '../lib/underwriting/edits'
 import { underwrite } from '../lib/underwriting/underwrite'
-import type { DealPlacement, LngLat, ParcelOverlays, ParcelRecord, Property } from '../types'
+import type { DealPlacement, LngLat, ParcelOverlays, ParcelRecord, Property, TaxRecord } from '../types'
 import { useAppStore, type PlacementRequest } from './useAppStore'
 
 const AS_OF = '2026-10-04'
@@ -192,7 +195,7 @@ describe('placing a deal on its real building', () => {
     return { meta: stamped, ...rest }
   }
 
-  it('changes no underwriting number', () => {
+  it('changes no underwriting number without the parcel’s taxes', () => {
     expect(run(placed)).toEqual(run(deal))
     expect(exported(placed)).toEqual(exported(deal))
   })
@@ -314,6 +317,101 @@ describe('placing a deal on its real building', () => {
     expect([kept.zoning.district.value, kept.physical.landAreaSF?.value, kept.physical.grossBuildingSF.value]).toEqual(['R-3', 10_000, 9_000])
     s().importDeal({ ...deal, location: { ...deal.location, address: '9 Spruce St' } })
     expect(s().properties.find((x) => x.id === deal.id)?.location.isApproximate).toBe(true)
+    s().removeImportedDeal(deal.id)
+  })
+})
+
+describe('a placed deal’s property taxes', () => {
+  const s = () => useAppStore.getState()
+  const ROLL = 'City of Providence Open Data – 2025 Property Tax Roll'
+  const GIS = 'City of Providence ArcGIS Online'
+  const lot: Polygon = { type: 'Polygon', coordinates: [[[-71.43, 41.82], [-71.429, 41.82], [-71.429, 41.821], [-71.43, 41.821], [-71.43, 41.82]]] }
+  const building: LngLat[] = [[-71.4297, 41.8203], [-71.4293, 41.8203], [-71.4293, 41.8207], [-71.4297, 41.8207], [-71.4297, 41.8203]]
+  const placement: DealPlacement = { pin: '028-0361', cityAddress: '245 ATWELLS AVE', method: 'address', placedAt: AS_OF, outlineFrom: 'osm' }
+  const parcel: ParcelRecord = { pin: '028-0361', assessedValue: fromPublic(1_500_000, GIS), municipalUseCode: fromPublic('6', GIS), geometry: lot }
+  const record = (over: Partial<TaxRecord> = {}): TaxRecord => ({
+    taxMap: '028-0361-0000',
+    plat: '28',
+    lot: '361',
+    landUseCode: '6',
+    assessedValue: fromPublic(2_000_000, ROLL),
+    annualTaxes: fromPublic(58_400, ROLL),
+    lng: -71.4295,
+    lat: 41.8205,
+    distanceM: 0,
+    matchedBy: 'plat-lot',
+    unitCount: 1,
+    ...over,
+  })
+  const taxes = placedDealTaxes(deal, record(), parcel)!
+  const placed = withPlacement(deal, placement, [-71.4295, 41.8205], fromPublic(building, 'OSM', AS_OF), parcelFacts(parcel, {}, taxes))
+  const lines = (p: Property) => defaultAssumptions(p, AS_OF).operating.expenses
+  const sf = deal.physical.rentableSF.value
+
+  it('are the tax roll’s bill for the lot (PUB)', () => {
+    expect(taxes).toEqual(fromPublic(58_400, ROLL))
+  })
+  it('else the record’s assessed value × the class rate, or the parcel layer’s without a record (EST)', () => {
+    expect(placedDealTaxes(deal, record({ annualTaxes: undefined }), parcel)).toMatchObject({ value: 58_400, source: 'estimated' })
+    expect(placedDealTaxes(deal, null, parcel)).toMatchObject({ value: 43_800, source: 'estimated' })
+  })
+  it('are left out on a condominium lot, where one unit’s bill isn’t the building’s', () => {
+    expect(placedDealTaxes(deal, record({ unitCount: 3 }), parcel)).toBeUndefined()
+    expect(parcelFacts(parcel, {}, undefined)).not.toHaveProperty('annualTaxes')
+  })
+
+  it('split the benchmark into the before-tax line and Property taxes, both recoverable', () => {
+    expect(placed.valuation.annualTaxes).toEqual(taxes)
+    expect(lines(deal).map((e) => e.label)).toEqual([DEFAULT_EXPENSE_LABEL.commercial])
+    const [benchmark, tax] = lines(placed)
+    expect([benchmark.label, tax.label]).toEqual([EX_TAX_EXPENSE_LABEL.commercial, PROPERTY_TAX_LABEL])
+    expect(benchmark.annualAmount.value).toBeCloseTo(3.5 * sf, 6)
+    expect(benchmark.annualAmount.sourceName).toMatch(/× rentable SF$/)
+    expect(tax.annualAmount).toBe(taxes)
+    expect([benchmark.recoverable, tax.recoverable]).toEqual([true, true])
+    // The estimated price follows the new year-1 NOI; everything else the engine reads is as imported.
+    const others = (p: Property) => ({ ...defaultAssumptions(p, AS_OF), operating: null, acquisition: { ...defaultAssumptions(p, AS_OF).acquisition, purchasePrice: null } })
+    expect(others(placed)).toEqual(others(deal))
+  })
+  it('go with the placement when it is reset, and stay through a re-import', () => {
+    expect(withoutPlacement(placed)).toEqual(deal)
+    s().importDeal(deal)
+    useAppStore.setState({ placementRequest: { dealId: deal.id, pin: placement.pin, cityAddress: placement.cityAddress, method: 'click', point: [-71.4295, 41.8205], parcel: lot, facts: parcelFacts(parcel, {}, taxes) } })
+    s().completePlacement(s().placementRequest!, { ring: building })
+    s().importDeal({ ...deal, name: 'Atwells, re-imported' })
+    expect(s().properties.find((x) => x.id === deal.id)?.valuation.annualTaxes).toEqual(taxes)
+    s().removeImportedDeal(deal.id)
+  })
+
+  it('keep the budget an edit on the all-in line set, with Property taxes at $0, and say so', () => {
+    s().importDeal(deal)
+    s().setAssumption(deal.id, 'operating.expenses.0.annualAmount', 100_800)
+    s().setAssumption(deal.id, 'exit.exitCapRate', 0.08)
+    useAppStore.setState({ placementRequest: { dealId: deal.id, pin: placement.pin, cityAddress: placement.cityAddress, method: 'click', point: [-71.4295, 41.8205], parcel: lot, facts: parcelFacts(parcel, {}, taxes) } })
+    s().completePlacement(s().placementRequest!, { ring: building })
+    const p = s().properties.find((x) => x.id === deal.id)!
+    expect(s().assumptionEdits[deal.id]).toEqual({ 'operating.expenses.0.annualAmount': 100_800, 'operating.expenses.1.annualAmount': 0, 'exit.exitCapRate': 0.08 })
+    expect(s().assumptionNotices[deal.id]).toMatch(/^These edits were made on the single all-in expense line, which included property taxes/)
+    const opex = (x: Property, edits = s().assumptionEdits[deal.id]) => underwrite(x, AS_OF, assumptionsFor(x, AS_OF, edits)).cashFlows[0].operatingExpenses
+    expect(opex(p)).toBeCloseTo(opex(deal, { 'operating.expenses.0.annualAmount': 100_800, 'exit.exitCapRate': 0.08 }), 6)
+
+    // Back off the parcel: the edits were made on the two lines, so they go, with a notice.
+    s().resetDealLocation(deal.id)
+    expect(s().assumptionEdits[deal.id]).toEqual({ 'exit.exitCapRate': 0.08 })
+    expect(s().assumptionNotices[deal.id]).toBe(
+      'Dropped 2 operating expense edits: they were made on the benchmark line “Operating expenses (insurance, CAM; ex-tax)” and “Property taxes”, ' +
+        'and this property now has the single benchmark line “Operating expenses (taxes, insurance, CAM)”. Re-enter them on the current lines if you still want them.',
+    )
+    s().dismissAssumptionNotice(deal.id)
+    s().removeImportedDeal(deal.id)
+  })
+  it('leave edits that don’t touch the all-in line alone', () => {
+    s().importDeal(deal)
+    s().setAssumption(deal.id, 'exit.exitCapRate', 0.08)
+    useAppStore.setState({ placementRequest: { dealId: deal.id, pin: placement.pin, cityAddress: placement.cityAddress, method: 'click', point: [-71.4295, 41.8205], parcel: lot, facts: parcelFacts(parcel, {}, taxes) } })
+    s().completePlacement(s().placementRequest!, { ring: building })
+    expect(s().assumptionEdits[deal.id]).toEqual({ 'exit.exitCapRate': 0.08 })
+    expect(s().assumptionNotices[deal.id]).toBeUndefined()
     s().removeImportedDeal(deal.id)
   })
 })

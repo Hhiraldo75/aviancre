@@ -1,10 +1,11 @@
-import type { DealPlacement, LngLat, ParcelOverlays, ParcelRecord, Property, SF, Sourced, ZoningInfo } from '../types'
+import type { DealPlacement, LngLat, ParcelOverlays, ParcelRecord, Property, SF, Sourced, TaxRecord, USD, ZoningInfo } from '../types'
 import { SUBMARKETS } from '../data/submarkets'
 import { ZONING_SOURCE } from '../data/zoning'
 import { normalizeAddress } from './addressSearch'
 import { normalizeZoningCode, zoningLimitsFor } from './parcelMetrics'
 import { ringAreaSF } from './geo'
 import { fmt } from './format'
+import { opexSize, parcelTaxes } from './propertyTaxes'
 import { approximateAddress, isImportedDealId, rentRollFloors, rentRollGrossSF, rentRollZoning } from './rentRollImport'
 import { estimate, fromPublic } from './sourced'
 
@@ -75,6 +76,8 @@ export interface ParcelFacts {
   landAreaSF?: Sourced<SF>
   /** Only from the city's building records (never the rent roll's estimate). */
   grossBuildingSF?: Sourced<SF>
+  /** The parcel's annual taxes (see `placedDealTaxes`); without them the deal keeps the all-in expense benchmark. */
+  annualTaxes?: Sourced<USD>
 }
 
 /**
@@ -82,7 +85,7 @@ export interface ParcelFacts {
  * parcel), its ordinance height and coverage limits, flood zone, lot area and
  * building area, as the clicked-parcel panel reads them.
  */
-export function parcelFacts(parcel: ParcelRecord, overlays: ParcelOverlays): ParcelFacts {
+export function parcelFacts(parcel: ParcelRecord, overlays: ParcelOverlays, annualTaxes?: Sourced<USD>): ParcelFacts {
   const mapped = overlays.baseZoning ?? parcel.parcelZoning
   const code = normalizeZoningCode(mapped?.value)
   const limits = zoningLimitsFor(code)
@@ -97,7 +100,33 @@ export function parcelFacts(parcel: ParcelRecord, overlays: ParcelOverlays): Par
           ...flood,
         }
       : { ...rentRollZoning(), ...flood }
-  return { zoning, landAreaSF: parcel.landAreaSF, grossBuildingSF: parcel.grossBuildingSF }
+  return { zoning, landAreaSF: parcel.landAreaSF, grossBuildingSF: parcel.grossBuildingSF, ...(annualTaxes ? { annualTaxes } : {}) }
+}
+
+/**
+ * A placed deal's annual taxes: the tax roll's bill for a lot with one record,
+ * else that record's (or, without one, the parcel layer's) assessed value × the
+ * FY2026 class rate. None on a condominium lot, where one unit's bill isn't the
+ * building's: the deal then keeps the all-in benchmark, as an unplaced deal does.
+ */
+export function placedDealTaxes(deal: Property, record: TaxRecord | null, parcel: ParcelRecord): Sourced<USD> | undefined {
+  const units = deal.rentRoll.kind === 'multifamily' ? opexSize(deal) : undefined
+  const base = { assetType: deal.assetType, units }
+  if (!record) return parcelTaxes({ ...base, assessed: parcel.assessedValue, landUseCode: parcel.municipalUseCode?.value })
+  if (record.unitCount > 1) return undefined
+  const bill = record.annualTaxes
+  return parcelTaxes({
+    ...base,
+    roll: bill && { taxes: bill.value, source: bill.sourceName },
+    assessed: record.assessedValue,
+    landUseCode: record.landUseCode,
+  })
+}
+
+/** The deal's valuation with the parcel's taxes, or without any. */
+function withTaxes(p: Property, annualTaxes: Sourced<USD> | undefined): Property['valuation'] {
+  const { annualTaxes: _old, ...valuation } = p.valuation
+  return annualTaxes ? { ...valuation, annualTaxes } : valuation
 }
 
 /**
@@ -116,8 +145,9 @@ export function estimateFloors(placement: DealPlacement, footprint: Sourced<LngL
 
 /**
  * The deal on a real parcel: its point, PIN, building outline, and the parcel's
- * zoning, lot and building area. Nothing the underwriting reads changes (rent
- * roll, market, rentable SF, submarket).
+ * zoning, lot and building area and taxes. Of what the underwriting reads, only
+ * the taxes change (they become their own expense line, next to the before-tax
+ * benchmark); the rent roll, market, rentable SF and submarket stay as imported.
  */
 export function withPlacement(
   p: Property,
@@ -138,10 +168,11 @@ export function withPlacement(
       ...(facts.grossBuildingSF ? { grossBuildingSF: facts.grossBuildingSF } : {}),
     },
     zoning: facts.zoning,
+    valuation: withTaxes(p, facts.annualTaxes),
   }
 }
 
-/** Back to the approximate pin at the submarket's center, with the rent roll's zoning and sizes, exactly as imported. */
+/** Back to the approximate pin at the submarket's center, with the rent roll's zoning and sizes and no parcel taxes, exactly as imported. */
 export function withoutPlacement(p: Property): Property {
   const { placement: _placement, parcelId: _parcelId, ...location } = p.location
   const { footprint: _footprint, landAreaSF: _land, ...physical } = p.physical
@@ -151,6 +182,7 @@ export function withoutPlacement(p: Property): Property {
     location: { ...location, lng, lat, isApproximate: true },
     physical: { ...physical, grossBuildingSF: rentRollGrossSF(p.physical.rentableSF.value), floors: rentRollFloors() },
     zoning: rentRollZoning(),
+    valuation: withTaxes(p, undefined),
   }
 }
 
@@ -174,5 +206,6 @@ export function carryPlacement(previous: Property | undefined, next: Property): 
     zoning: previous.zoning,
     landAreaSF: previous.physical.landAreaSF,
     grossBuildingSF: gross.source === 'public' ? gross : undefined,
+    annualTaxes: previous.valuation.annualTaxes,
   })
 }
