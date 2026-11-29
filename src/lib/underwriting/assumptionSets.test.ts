@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { SAMPLE_PROPERTIES } from '../../data/sampleProperties'
+import type { Property } from '../../types'
+import { fromPublic } from '../sourced'
 import { analystExport } from './analystExport'
 import {
   appliedSetLabel,
@@ -8,6 +10,7 @@ import {
   memoAssumptionSet,
   memoMarker,
   parseAssumptionSetFile,
+  reconcileExpenseEdits,
   sameEdits,
   setFileName,
   setNameError,
@@ -15,6 +18,8 @@ import {
   withoutMarker,
   type SavedAssumptionSet,
 } from './assumptionSets'
+import atwellsValidation from './__fixtures__/atwells-validation.assumptions.json'
+import { EX_TAX_EXPENSE_LABEL, PROPERTY_TAX_LABEL } from './defaults'
 import { assumptionsFor } from './edits'
 import { underwrite } from './underwrite'
 
@@ -143,5 +148,37 @@ describe('memos record their assumption set', () => {
     expect(withPresets.changes.at(-1)).toBe('Downside exit cap +75 bps (preset +50 bps)')
     const defaults = analystExport(ATWELLS, AS_OF, underwrite(ATWELLS, AS_OF)).meta.assumptionSet
     expect(defaults).toMatchObject({ name: 'Defaults', summary: 'Assumption set: Defaults, no changes from defaults', changes: [] })
+  })
+})
+
+describe('sets made on the all-in expense line, once the parcel’s taxes are known', () => {
+  const ROLL = 'City of Providence Open Data – 2025 Property Tax Roll'
+  const TAXED: Property = { ...ATWELLS, valuation: { ...ATWELLS.valuation, annualTaxes: fromPublic(50_000, ROLL) } }
+  const opexOf = (p: Property, edits: Record<string, number>) => underwrite(p, AS_OF, assumptionsFor(p, AS_OF, edits)).cashFlows
+
+  it('keep their budget: the all-in amount on the before-tax line, Property taxes at $0, so the run is unchanged', () => {
+    const parsed = parseAssumptionSetFile(atwellsValidation, TAXED, AS_OF)
+    if (!parsed.set) throw new Error(parsed.errors.join(' '))
+    const { set, notices } = parsed
+    expect(set!.edits['operating.expenses.0.annualAmount']).toBe(100_800)
+    expect(set!.edits['operating.expenses.1.annualAmount']).toBe(0)
+    expect(set!.expenseLines).toEqual([EX_TAX_EXPENSE_LABEL.commercial, PROPERTY_TAX_LABEL])
+    expect(notices).toEqual([expect.stringMatching(/made on the single all-in expense line, which included property taxes/)])
+    const untaxed = parseAssumptionSetFile(atwellsValidation, ATWELLS, AS_OF).set!
+    expect(opexOf(TAXED, set!.edits)).toEqual(opexOf(ATWELLS, untaxed.edits))
+  })
+  it('without an expense edit, take the parcel’s taxes and say nothing', () => {
+    const parsed = parseAssumptionSetFile(viaFile(MY_CASE), TAXED, AS_OF)
+    if (!parsed.set) throw new Error(parsed.errors.join(' '))
+    const { set, notices } = parsed
+    expect(set!.edits).toEqual(MY_CASE.edits)
+    expect(notices).toBeUndefined()
+    expect(assumptionsFor(TAXED, AS_OF, set!.edits).operating.expenses[1].annualAmount.value).toBe(50_000)
+  })
+  it('apply to an unplaced deal or a sample as they always did', () => {
+    expect(reconcileExpenseEdits(ATWELLS, AS_OF, { 'operating.expenses.0.annualAmount': 90_000 }, undefined)).toEqual({
+      edits: { 'operating.expenses.0.annualAmount': 90_000 },
+      notice: null,
+    })
   })
 })

@@ -1,6 +1,6 @@
 import type { ISODate, Property, UnderwritingAssumptions } from '../../types'
 import { slug } from '../format'
-import { DEFAULT_EXPENSE_LABEL } from './defaults'
+import { DEFAULT_EXPENSE_LABEL, EX_TAX_EXPENSE_LABEL, PROPERTY_TAX_LABEL } from './defaults'
 import { defaultsFor, editableFields, sameValue, validateValue, valueAddFields, type AssumptionEdits } from './edits'
 import { scenarioFields } from './scenarios'
 
@@ -91,7 +91,15 @@ export function recordedExpenseLines(property: Property, asOf: ISODate): string[
 const describeLines = (property: Property, lines: string[]) =>
   lines.length === 1 && lines[0] === expenseLinesOf(property, undefined)[0]
     ? `the single benchmark line “${lines[0]}”`
-    : `${lines.length} T-12 lines (${lines.slice(0, 3).join(', ')}${lines.length > 3 ? ', …' : ''})`
+    : isTaxSplit(property, lines)
+      ? `the benchmark line “${lines[0]}” and “${PROPERTY_TAX_LABEL}”`
+      : `${lines.length} T-12 lines (${lines.slice(0, 3).join(', ')}${lines.length > 3 ? ', …' : ''})`
+
+/** The before-tax benchmark line and the parcel's taxes: the default lines once the parcel's taxes are known. */
+function isTaxSplit(property: Property, lines: string[]): boolean {
+  const kind = property.rentRoll.kind === 'multifamily' ? 'multifamily' : 'commercial'
+  return lines.length === 2 && lines[0] === EX_TAX_EXPENSE_LABEL[kind] && lines[1] === PROPERTY_TAX_LABEL
+}
 
 /**
  * Edits made on other expense lines than the property has now (a T-12 loaded
@@ -109,6 +117,7 @@ export function reconcileExpenseEdits(
   const was = expenseLinesOf(property, madeOn)
   const now = expenseLineLabels(defaultsFor(property, asOf))
   if (!dropped.length || (was.length === now.length && was.every((x, i) => x === now[i]))) return { edits, notice: null }
+  if (splitsOutTaxes(property, was, now)) return keepAllInTotal(edits, setName)
   const n = dropped.length
   return {
     edits: Object.fromEntries(Object.entries(edits).filter(([k]) => !EXPENSE_KEY.test(k))),
@@ -116,6 +125,32 @@ export function reconcileExpenseEdits(
       `Dropped ${n} operating expense edit${n === 1 ? '' : 's'}${setName ? ` from “${setName}”` : ''}: ` +
       `${n === 1 ? 'it was' : 'they were'} made on ${describeLines(property, was)}, and this property now has ${describeLines(property, now)}. ` +
       'Re-enter them on the current lines if you still want them.',
+  }
+}
+
+/** From the single all-in benchmark line to the before-tax line plus the parcel's taxes (the parcel's taxes became known). */
+function splitsOutTaxes(property: Property, was: string[], now: string[]): boolean {
+  const kind = property.rentRoll.kind === 'multifamily' ? 'multifamily' : 'commercial'
+  return was.length === 1 && was[0] === DEFAULT_EXPENSE_LABEL[kind] && isTaxSplit(property, now)
+}
+
+/**
+ * An edit to the all-in line covered taxes too: it goes on the before-tax line
+ * with taxes at $0, so the budget it set is kept (and the run is unchanged).
+ */
+function keepAllInTotal(edits: AssumptionEdits, setName?: string): { edits: AssumptionEdits; notice: string | null } {
+  const ALL_IN = /^((?:scenarios\.[a-z]+\.)?)operating\.expenses\.0\.annualAmount$/
+  const taxesOff = Object.keys(edits).flatMap((k) => {
+    const m = ALL_IN.exec(k)
+    return m ? [[`${m[1]}operating.expenses.1.annualAmount`, 0] as const] : []
+  })
+  if (!taxesOff.length) return { edits, notice: null }
+  return {
+    edits: { ...edits, ...Object.fromEntries(taxesOff) },
+    notice:
+      `${setName ? `“${setName}” was` : 'These edits were'} made on the single all-in expense line, which included property taxes: ` +
+      'its amount now goes on the before-tax line with Property taxes at $0, so the total is kept. ' +
+      'Reset Property taxes to use the parcel’s taxes from the tax roll.',
   }
 }
 

@@ -33,6 +33,11 @@ describe('yearOneNOI', () => {
     const y1 = yearOneNOI(byId('sample-westminster-tower'), AS_OF)
     expect(y1.landlordOpex).toBeCloseTo(355_900 * 10.5, 2)
   })
+  it('uses the before-tax benchmark plus the parcel’s taxes when it has them', () => {
+    const p = byId('sample-westminster-tower')
+    const taxed: Property = { ...p, valuation: { ...p.valuation, annualTaxes: estimate(1_000_000, 'Assessed value × FY2026 rate') } }
+    expect(yearOneNOI(taxed, AS_OF).landlordOpex).toBeCloseTo(355_900 * 7.25 + 1_000_000, 2)
+  })
 })
 
 describe('quickFinancials', () => {

@@ -54,5 +54,6 @@ export function marketViewFor(
     marketVacancy: benchmark.vacancyRate,
     marketCapRate: benchmark.marketCapRate,
     opexPerYear: benchmark.opexPerYear,
+    opexExTaxPerYear: benchmark.opexExTaxPerYear,
   }
 }

@@ -10,7 +10,10 @@ import { estimate } from '../lib/sourced'
  * vacancy scaled by a ratio, so the simple average across submarkets matches
  * the anchor (before rounding to 0.05% / $0.25/SF or $5/unit / 0.1%).
  * Retail and industrial rents are kept as they were (see KeptRent).
- * Everything stays an estimate (EST); operating expenses are still placeholders.
+ * Everything stays an estimate (EST). Operating expenses come in two forms:
+ * before property taxes (cited where a survey exists, see OPEX_EX_TAX), used
+ * with the parcel's own taxes from the tax roll, and the earlier all-in
+ * placeholder, used only when the parcel's taxes are unknown.
  *
  * NAR/CoStar: https://www.rirealtors.org/clientuploads/commercial_real_estate/Dashboard_1.pdf
  */
@@ -27,6 +30,16 @@ const RATIO_METHOD = (rounding: string) =>
   `${ANCHORED}: scaled by a ratio so the simple average across submarkets is the metro figure; rounded to ${rounding}.`
 
 const PLACEHOLDER = 'Placeholder benchmark – replace with quarterly market report'
+
+const NAA = 'NAA 2025 Survey of Operating Income & Expenses in Rental Apartment Communities'
+const IREM_OFFICE = 'IREM Income/Expense Analysis: Office Buildings, 2024'
+/** Retail and industrial: no survey cited, so the earlier pass-throughs with taxes backed out by estimate. */
+const NNN_EX_TAX = {
+  sourceName:
+    'Estimated non-tax share of NNN pass-throughs (CAM, insurance, management); property taxes now modeled separately from the tax roll',
+  confidence: 'low',
+  notes: 'Per SF, before property taxes. An estimate (EST), not a survey figure.',
+} as const
 const LONG_RUN_GROWTH = 'Long-run underwriting default – not a market forecast'
 
 /** Class B is the baseline; A trades at a premium, C at a discount. */
@@ -99,7 +112,10 @@ interface TypeAnchors {
   vacancy: Anchor
   longRunGrowth: Pct
   trailingGrowth: Pct
+  /** All-in, taxes included: the earlier placeholder, used only without the parcel's taxes. */
   opex: { value: number; notes: string }
+  /** Before property taxes, used with the parcel's taxes from the tax roll. */
+  opexExTax: { value: number; sourceName: string; confidence: Confidence; notes: string }
 }
 
 const ANCHORS: Record<BenchmarkType, TypeAnchors> = {
@@ -121,7 +137,15 @@ const ANCHORS: Record<BenchmarkType, TypeAnchors> = {
     },
     longRunGrowth: 0.015,
     trailingGrowth: 0.029,
-    opex: { value: 10.5, notes: 'Per SF, full-service office' },
+    opex: { value: 10.5, notes: 'Per SF, full-service office, property taxes included' },
+    opexExTax: {
+      value: 7.25,
+      sourceName: `${IREM_OFFICE}: national office total $10.33/SF less an estimated ~$3/SF property tax share`,
+      confidence: 'medium',
+      notes:
+        'Per SF, full-service office, before property taxes. $10.33 − ~$3.00 ≈ $7.33, rounded to $7.25. ' +
+        'The ~$3/SF tax share is an estimate, not an IREM figure; taxes are modeled separately from the city tax roll.',
+    },
   },
   retail: {
     capRate: { value: 0.078, sourceName: NAR, asOf: NAR_AS_OF },
@@ -137,7 +161,8 @@ const ANCHORS: Record<BenchmarkType, TypeAnchors> = {
     vacancy: { value: 0.036, sourceName: NAR, asOf: NAR_AS_OF },
     longRunGrowth: 0.02,
     trailingGrowth: 0.001,
-    opex: { value: 7, notes: 'Per SF, NNN pass-throughs' },
+    opex: { value: 7, notes: 'Per SF, NNN pass-throughs, property taxes included' },
+    opexExTax: { value: 3.5, ...NNN_EX_TAX },
   },
   industrial: {
     capRate: { value: 0.078, sourceName: NAR, asOf: NAR_AS_OF },
@@ -153,7 +178,8 @@ const ANCHORS: Record<BenchmarkType, TypeAnchors> = {
     vacancy: { value: 0.048, sourceName: NAR, asOf: NAR_AS_OF },
     longRunGrowth: 0.035,
     trailingGrowth: 0.052,
-    opex: { value: 3.25, notes: 'Per SF, NNN pass-throughs' },
+    opex: { value: 3.25, notes: 'Per SF, NNN pass-throughs, property taxes included' },
+    opexExTax: { value: 1.5, ...NNN_EX_TAX },
   },
   multifamily: {
     capRate: { value: 0.075, sourceName: NAR, asOf: NAR_AS_OF },
@@ -163,11 +189,22 @@ const ANCHORS: Record<BenchmarkType, TypeAnchors> = {
     vacancy: { value: 0.045, sourceName: NAR, asOf: NAR_AS_OF },
     longRunGrowth: 0.03,
     trailingGrowth: 0.027,
-    opex: { value: 6800, notes: 'Per unit per year' },
+    opex: { value: 6800, notes: 'Per unit per year, property taxes included' },
+    opexExTax: {
+      value: 5800,
+      sourceName: `${NAA}: same-store total $8,213/unit less ~10% of rent for property taxes and the management fee`,
+      confidence: 'medium',
+      notes:
+        'Per unit per year, before property taxes and the management fee. ~10% of rent at the $2,058/mo metro rent is ≈ $2,470/unit; ' +
+        '$8,213 − $2,470 ≈ $5,740, rounded to $5,800. Taxes come from the city tax roll and the fee is a % of EGI, both modeled separately.',
+    },
   },
 }
 
 const isAnchor = (r: Anchor | KeptRent): r is Anchor => 'value' in r
+
+const exTax = ({ opexExTax: o }: TypeAnchors): Sourced<number> =>
+  estimate(o.value, o.sourceName, { confidence: o.confidence, notes: o.notes })
 
 const metroPct = (x: number) => `${Number((x * 100).toFixed(2))}%`
 
@@ -210,6 +247,7 @@ function benchmarksFor(type: BenchmarkType): Partial<Record<SubmarketId, Submark
         trailingRentGrowth: estimate(a.trailingGrowth, `${NAR}; 12-month trailing`, { confidence: 'medium', asOf: NAR_AS_OF }),
         marketCapRate: anchored(a.capRate, metroPct(a.capRate.value), caps[i], CAP_METHOD),
         opexPerYear: estimate(a.opex.value, PLACEHOLDER, { notes: a.opex.notes }),
+        opexExTaxPerYear: exTax(a),
       }
       return [id, benchmark]
     }),
@@ -306,6 +344,7 @@ function metroBenchmark(type: BenchmarkType): SubmarketBenchmark {
     trailingRentGrowth: estimate(a.trailingGrowth, `${NAR}; 12-month trailing`, { confidence: 'medium', asOf: NAR_AS_OF }),
     marketCapRate: metro(a.capRate),
     opexPerYear: estimate(a.opex.value, PLACEHOLDER, { notes: a.opex.notes }),
+    opexExTaxPerYear: exTax(a),
   }
 }
 

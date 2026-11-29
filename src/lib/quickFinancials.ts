@@ -1,5 +1,6 @@
 import type { ISODate, LeaseType, Property } from '../types'
 import { benchmarkFor } from './marketView'
+import { benchmarkOpex, opexSize } from './propertyTaxes'
 import { activeLeases, inPlaceAnnualRent } from './metrics'
 import { irr } from './underwriting/finance'
 
@@ -38,7 +39,10 @@ export interface YearOneNOI {
 
 /** Stabilized-ish year-1 NOI from the in-place rent roll. */
 export function yearOneNOI(p: Property, asOf: ISODate): YearOneNOI {
-  const opex = p.market.opexPerYear.value
+  // Before-tax benchmark plus the parcel's taxes spread over the units or SF, or the all-in benchmark.
+  const budget = benchmarkOpex(p)
+  const size = opexSize(p)
+  const opex = budget.perYear.value + (budget.taxes && size > 0 ? budget.taxes.value / size : 0)
   const rr = p.rentRoll
   let grossRevenue: number
   let landlordOpex: number

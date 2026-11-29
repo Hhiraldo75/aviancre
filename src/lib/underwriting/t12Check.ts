@@ -1,5 +1,6 @@
 import type { ISODate, Property, Sourced, T12Category, TaxRecord, UnderwritingAssumptions } from '../../types'
 import { fmt } from '../format'
+import { benchmarkOpex } from '../propertyTaxes'
 import { categoryLabel, growthYears, INCOME_CATEGORIES, OPEX_CATEGORIES, periodLabel, t12Source, t12Summary, withoutT12 } from '../t12'
 import { expenseLineLabels, reconcileExpenseEdits } from './assumptionSets'
 import { withPurchasePrice } from './defaults'
@@ -201,8 +202,10 @@ export function t12Check(
   const perBasis = (x: number) => fig(size ? x / size : null, size ? `${isMF ? fmt.usd(x / size) : fmt.usdCents(x / size)}${basis}` : '—')
   const t12OpexExMgmt = t.operatingExpenses - by['management-fee']
   const uwOpexExMgmt = y.operatingExpenses - y.managementFee
-  const bench = property.market.opexPerYear
-  const benchTotal = bench.value * size
+  const budget = benchmarkOpex(withoutT12(property))
+  const bench = budget.perYear
+  const benchTotal = budget.total
+  const benchName = budget.taxes ? `${bench.sourceName} × ${isMF ? 'units' : 'rentable SF'}, plus the parcel’s taxes (${budget.taxes.sourceName})` : `${bench.sourceName} × ${isMF ? 'units' : 'rentable SF'}`
   const benchRatio = ratio(benchTotal + op.managementFeePct.value * y.effectiveGrossIncome, y.effectiveGrossIncome)
 
   // ---- price and returns, without vs with ----
@@ -246,7 +249,7 @@ export function t12Check(
   if (taxCheck.status === 'ok' && taxCheck.differencePct.value !== null && Math.abs(taxCheck.differencePct.value) > T12_TAX_GAP) {
     flags.push(`T-12 property taxes are ${aboveBelow(taxCheck.differencePct.value)} the city tax roll’s annual taxes (${taxCheck.t12.display} vs ${taxCheck.taxRoll.display}).`)
   }
-  const benchGap = size && bench.value ? t12OpexExMgmt / size / bench.value - 1 : null
+  const benchGap = size && benchTotal ? t12OpexExMgmt / benchTotal - 1 : null
   if (benchGap !== null && Math.abs(benchGap) > T12_BENCHMARK_GAP) {
     flags.push(`T-12 operating expenses (before the management fee) are ${aboveBelow(benchGap)} the benchmark ${perBasis(t12OpexExMgmt).display} vs ${perBasis(benchTotal).display}; the benchmark is an estimate.`)
   }
@@ -289,14 +292,14 @@ export function t12Check(
       t12: pct(ratio(t.operatingExpenses, t.effectiveGrossIncome)),
       underwritten: pct(ratio(y.operatingExpenses, y.effectiveGrossIncome)),
       benchmark: pct(benchRatio),
-      note: `Operating expenses incl. management ÷ EGI. Benchmark: ${bench.sourceName} × ${isMF ? 'units' : 'rentable SF'}, plus the model fee, over underwritten Year-1 EGI. The benchmark is an estimate (EST), not a market fact.`,
+      note: `Operating expenses incl. management ÷ EGI. Benchmark: ${benchName}, plus the model fee, over underwritten Year-1 EGI. The benchmark is an estimate (EST), not a market fact.`,
     },
     perBasis: {
       basis,
       t12: perBasis(t12OpexExMgmt),
       underwritten: perBasis(uwOpexExMgmt),
       benchmark: perBasis(benchTotal),
-      benchmarkSource: bench.sourceName,
+      benchmarkSource: budget.taxes ? `${bench.sourceName}, plus the parcel’s taxes` : bench.sourceName,
       note: `Before the management fee. Compared against an estimate: ${bench.sourceName} (${bench.source === 'estimated' ? 'EST' : bench.source}).`,
     },
     effect,

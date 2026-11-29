@@ -188,6 +188,15 @@ describe('the T-12 check', () => {
     expect(priced.effect.map((e) => e.label)).toEqual(['Year-1 NOI', 'Purchase price (your input)', 'Going-in cap rate', 'Levered IRR'])
     expect(priced.effectNote).toBe('The purchase price is your input, so the T-12 changes returns only.')
   })
+  it('compares with the before-tax benchmark plus the parcel’s taxes when it has them', () => {
+    const roll = fromPublic(240_000, 'City of Providence Open Data – 2025 Property Tax Roll')
+    const taxed = withT12({ ...FERNHILL, valuation: { ...FERNHILL.valuation, annualTaxes: roll } }, statement('multifamily'))
+    const c = t12Check(taxed, AS_OF)!
+    // $5,800 before taxes + $240,000 ÷ 120 units.
+    expect(c.perBasis.benchmark.display).toBe('$7,800/unit/yr')
+    expect(c.perBasis.benchmarkSource).toMatch(/, plus the parcel’s taxes$/)
+    expect(c.expenseRatio.note).toMatch(/plus the parcel’s taxes \(City of Providence Open Data – 2025 Property Tax Roll\)/)
+  })
   it('flags a management fee above the model’s', () => {
     expect(check.flags).toEqual(['The T-12 management fee is 4.0% of T-12 EGI; the model charges 3%. A buyer’s manager may cost more than the model assumes.'])
   })

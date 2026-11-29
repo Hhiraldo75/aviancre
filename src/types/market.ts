@@ -31,8 +31,13 @@ export interface SubmarketBenchmark {
   /** Reported 12-month trailing metro rent growth: market context only, not used in the math. */
   trailingRentGrowth: Sourced<Pct>
   marketCapRate: Sourced<Pct>
-  /** Operating expenses per SF per year (or per unit per year for multifamily). */
+  /**
+   * All-in operating expenses, property taxes included, per SF per year (or
+   * per unit per year for multifamily). Used only when the parcel's taxes are unknown.
+   */
   opexPerYear: Sourced<USD>
+  /** Operating expenses before property taxes, same basis; used with the parcel's own taxes. */
+  opexExTaxPerYear: Sourced<USD>
 }
 
 export interface Submarket {

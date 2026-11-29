@@ -79,6 +79,11 @@ export interface Valuation {
   /** Omitted when unknown (e.g. an imported rent roll). */
   assessedValue?: Sourced<USD>
   assessmentYear?: number
+  /**
+   * The parcel's annual property taxes (see `src/lib/propertyTaxes.ts`). When
+   * set, the underwriting models taxes as their own expense line.
+   */
+  annualTaxes?: Sourced<USD>
   lastSalePrice?: Sourced<USD>
   lastSaleDate?: Sourced<ISODate>
   owner?: Sourced<string>
@@ -91,7 +96,10 @@ export interface PropertyMarketView {
   marketRent: Sourced<USD>
   marketVacancy: Sourced<Pct>
   marketCapRate: Sourced<Pct>
+  /** All-in, property taxes included: used when the parcel's taxes are unknown. */
   opexPerYear: Sourced<USD>
+  /** Before property taxes: used with `valuation.annualTaxes`. */
+  opexExTaxPerYear: Sourced<USD>
 }
 
 export interface Property {

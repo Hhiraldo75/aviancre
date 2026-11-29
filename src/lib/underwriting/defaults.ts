@@ -1,6 +1,7 @@
-import type { BenchmarkType, ISODate, LeasingTerms, MarketLeasingAssumptions, Property, Sourced, UnderwritingAssumptions } from '../../types'
+import type { BenchmarkType, ExpenseLine, ISODate, LeasingTerms, MarketLeasingAssumptions, Property, Sourced, UnderwritingAssumptions } from '../../types'
 import { DEBT_AS_OF, DEBT_QUOTES, DEBT_RATE, LOAN_SPREAD_BPS, LOAN_TERMS, SPREAD_SOURCE, TREASURY_10Y, TREASURY_SOURCE } from '../../data/debtMarket'
 import { fmt } from '../format'
+import { benchmarkOpex, opexSize } from '../propertyTaxes'
 import { estimate, fromImport } from '../sourced'
 import { periodLabel, t12ExpenseLines, t12OtherIncomeYear1, withoutT12 } from '../t12'
 import { analysisStartFor } from './timeline'
@@ -122,8 +123,33 @@ function debtRate(type: BenchmarkType): Sourced<number> {
 }
 const NOT_USED = 'Not used for multifamily'
 
-/** The default single expense line's label when no T-12 is loaded; assumption sets without recorded lines were made on it. */
+/**
+ * The default single expense line's label when no T-12 is loaded and the
+ * parcel's taxes are unknown (taxes included); assumption sets without
+ * recorded lines were made on it.
+ */
 export const DEFAULT_EXPENSE_LABEL = { multifamily: 'Operating expenses', commercial: 'Operating expenses (taxes, insurance, CAM)' } as const
+
+/** With the parcel's taxes known: the benchmark line before taxes, then the taxes. */
+export const EX_TAX_EXPENSE_LABEL = { multifamily: 'Operating expenses (ex-tax)', commercial: 'Operating expenses (insurance, CAM; ex-tax)' } as const
+export const PROPERTY_TAX_LABEL = 'Property taxes'
+
+/**
+ * Benchmark expense lines: the all-in benchmark alone, or the before-tax
+ * benchmark and the parcel's taxes. Taxes are recoverable for commercial
+ * leases, like the line they came out of.
+ */
+export function benchmarkExpenseLines(property: Property): ExpenseLine[] {
+  const isMF = property.rentRoll.kind === 'multifamily'
+  const kind = isMF ? 'multifamily' : 'commercial'
+  const { perYear, taxes } = benchmarkOpex(property)
+  const benchmark: ExpenseLine = {
+    label: (taxes ? EX_TAX_EXPENSE_LABEL : DEFAULT_EXPENSE_LABEL)[kind],
+    annualAmount: estimate(perYear.value * opexSize(property), `${perYear.sourceName} × ${isMF ? 'units' : 'rentable SF'}`),
+    recoverable: !isMF,
+  }
+  return taxes ? [benchmark, { label: PROPERTY_TAX_LABEL, annualAmount: taxes, recoverable: !isMF }] : [benchmark]
+}
 
 function terms(termMonths: number, freeRentMonths: number, tiPerSF: number, lcPct: number): LeasingTerms {
   return {
@@ -152,8 +178,6 @@ export function defaultAssumptions(property: Property, asOf: ISODate): Underwrit
   const c = COMMERCIAL_DEFAULTS[commercialType]
   const marketCap = property.market.marketCapRate
 
-  const sizeBasis = isMF ? units(property) : property.physical.rentableSF.value
-  const opex = property.market.opexPerYear
   const start = analysisStartFor(asOf)
   const t12 = property.t12
   const rentGrowth = isMF ? MULTIFAMILY_DEFAULTS.marketRentGrowth : c.marketRentGrowth
@@ -192,15 +216,7 @@ export function defaultAssumptions(property: Property, asOf: ISODate): Underwrit
     operating: {
       generalVacancyPct: rot(s.generalVacancyPct),
       creditLossPct: rot(s.creditLossPct),
-      expenses: t12
-        ? t12ExpenseLines(t12, s.expenseGrowth, start, !isMF)
-        : [
-            {
-              label: DEFAULT_EXPENSE_LABEL[isMF ? 'multifamily' : 'commercial'],
-              annualAmount: estimate(opex.value * sizeBasis, `${opex.sourceName} × ${isMF ? 'units' : 'rentable SF'}`),
-              recoverable: !isMF,
-            },
-          ],
+      expenses: t12 ? t12ExpenseLines(t12, s.expenseGrowth, start, !isMF) : benchmarkExpenseLines(property),
       expenseGrowth: rot(s.expenseGrowth),
       ...(t12 ? { otherIncomeYear1: t12OtherIncomeYear1(t12, rentGrowth, start) } : {}),
       managementFeePct: rot(s.managementFeePct),
@@ -300,11 +316,6 @@ export function estimatedPrice(
 /** Replaces the purchase price with an analyst's figure. */
 export function withPurchasePrice(a: UnderwritingAssumptions, price: number): UnderwritingAssumptions {
   return { ...a, acquisition: { ...a.acquisition, purchasePrice: fromImport(price, ANALYST_INPUT) } }
-}
-
-function units(property: Property): number {
-  const rr = property.rentRoll
-  return rr.kind === 'multifamily' ? rr.unitTypes.reduce((s, u) => s + u.unitCount, 0) : 0
 }
 
 /** True when a value is still a model default rather than an input. */
