@@ -153,6 +153,23 @@ describe('full underwriting: rent roll tab', () => {
   it('shows the unit mix for apartments', () => {
     expect(ok(fullUnderwriting(FEDERAL_HILL, AS_OF)).rentRoll.kind).toBe('unit-mix')
   })
+  it('shows HUD’s FY2026 FMR by the floor plan’s bedrooms, display only', () => {
+    const mix = (id: string) => {
+      const rr = ok(fullUnderwriting(byId(id), AS_OF)).rentRoll
+      if (rr.kind !== 'unit-mix') throw new Error('expected unit mix')
+      return rr
+    }
+    const fh = mix('sample-federal-hill-apartments')
+    expect(fh.hudFmr.label).toBe('HUD FMR: 40th percentile gross rent incl. utilities')
+    expect(fh.rows.map((r) => [r.floorPlan, r.hudFmr])).toEqual([['1BR / 1BA', '$1,402'], ['2BR / 1BA', '$1,729']])
+    expect(fh.totals.hudFmr).toBe('—')
+    expect(mix('sample-jewelry-lofts').rows[0]).toMatchObject({ floorPlan: 'Studio', hudFmr: '$1,318' })
+    // Fernhill's floor plans are named by size, so its bedrooms aren't known.
+    expect(mix('sample-fernhill-commons').rows.every((r) => r.hudFmr === '—')).toBe(true)
+    // The engine never reads it.
+    const plain = underwrite(FEDERAL_HILL, AS_OF)
+    expect(JSON.stringify(plain)).not.toMatch(/HUD/)
+  })
   it('shows apartment rent at market, then loss to lease in parentheses', () => {
     const t = ok(fullUnderwriting(FEDERAL_HILL, AS_OF)).cashFlow
     expect(t.rows.slice(0, 2).map((x) => [x.label, x.cells[0]])).toEqual([

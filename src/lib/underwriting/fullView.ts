@@ -9,6 +9,7 @@ import type {
   UnderwritingAssumptions,
   UnderwritingResult,
 } from '../../types'
+import { HUD_FMR_AS_OF, HUD_FMR_LABEL, HUD_FMR_SOURCE, hudFmrFor } from '../../data/hudFmr'
 import { fmt } from '../format'
 import { bySF } from '../unitRentRoll'
 import { activeLeases, currentRentPerSF, occupancy, yearsBetween } from '../metrics'
@@ -97,6 +98,8 @@ export interface UnitMixRow {
   avgSF: string
   /** Average over all units. */
   market: string
+  /** HUD FY2026 FMR for the floor plan's bedroom count ("—" when its name has none): display only. */
+  hudFmr: string
   /** Average over occupied units. */
   inPlace: string
   /** Market − in-place per occupied unit, its share of their market rent, and the yearly total. */
@@ -148,6 +151,8 @@ export type RentRollView =
       source: Pick<Sourced<unknown>, 'source' | 'sourceName'>
       /** True for a unit rent roll, which knows which vacant units are pre-leased. */
       byUnit: boolean
+      /** Where the HUD FMR column comes from; shown for reference, never used in the math. */
+      hudFmr: { label: string; source: Pick<Sourced<unknown>, 'source' | 'sourceName' | 'asOf'> }
       rows: UnitMixRow[]
       totals: UnitMixRow
     }
@@ -544,7 +549,7 @@ function unitMixView(rr: MultifamilyRentRoll): RentRollView {
   const byUnit = rr.units !== undefined
   /** Negative (in-place above market) in parentheses, like the percent. */
   const signed = (x: number, f: (n: number) => string) => (x < -0.005 ? `(${f(-x)})` : f(Math.max(0, x)))
-  const row = (id: string, floorPlan: string, t: PlanTotals): UnitMixRow => {
+  const row = (id: string, floorPlan: string, t: PlanTotals, fmr = '—'): UnitMixRow => {
     const loss = t.occupiedMarket - t.inPlace
     const hasLoss = t.rented > 0
     return {
@@ -556,6 +561,7 @@ function unitMixView(rr: MultifamilyRentRoll): RentRollView {
       preLeased: byUnit ? preLeasedCount(t) : '—',
       avgSF: t.units ? fmt.int(t.sf / t.units) : '—',
       market: t.units ? fmt.usdCents(t.market / t.units) : '—',
+      hudFmr: fmr,
       inPlace: t.occupied ? fmt.usdCents(t.inPlace / t.occupied) : '—',
       lossToLease: hasLoss ? signed(loss / t.occupied, fmt.usdCents) : '—',
       lossToLeasePct: hasLoss && t.occupiedMarket ? fmt.pct(loss / t.occupiedMarket, 1) : '—',
@@ -574,7 +580,11 @@ function unitMixView(rr: MultifamilyRentRoll): RentRollView {
     kind: 'unit-mix',
     source: first ? { source: first.source, sourceName: first.sourceName } : { source: 'estimated', sourceName: 'No units' },
     byUnit,
-    rows: plans.map(([id, label, t]) => row(id, label, t)),
+    hudFmr: { label: HUD_FMR_LABEL, source: { source: 'public', sourceName: HUD_FMR_SOURCE, asOf: HUD_FMR_AS_OF } },
+    rows: plans.map(([id, label, t]) => {
+      const fmr = hudFmrFor(label)
+      return row(id, label, t, fmr ? fmt.usd(fmr.value) : '—')
+    }),
     totals: row('total', 'Total', all),
   }
 }

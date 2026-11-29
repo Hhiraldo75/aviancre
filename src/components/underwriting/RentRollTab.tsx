@@ -25,6 +25,7 @@ const UNIT_MIX_COLUMNS: [label: string, key: keyof UnitMixRow][] = [
   ['Pre-leased', 'preLeased'],
   ['Avg SF', 'avgSF'],
   ['Market', 'market'],
+  ['HUD FMR', 'hudFmr'],
   ['In-place', 'inPlace'],
   ['Loss to lease', 'lossToLease'],
   ['LTL %', 'lossToLeasePct'],
@@ -142,16 +143,27 @@ function UnitMix({ view }: { view: Extract<RentRollView, { kind: 'unit-mix' }> }
         . Unit mix
         <SourceBadge data={view.source} />
       </p>
+      <p className="mb-2 text-[10px] text-slate-400">
+        {view.hudFmr.label}: HUD's FY2026 Fair Market Rent for the floor plan's bedroom count, shown where its name gives one. FMRs
+        include tenant-paid utilities, so they run above a rent without them. For reference only; not used in the underwriting.
+        <SourceBadge data={view.hudFmr.source} />
+      </p>
       <div className="overflow-x-auto rounded border border-slate-700">
         <table className="w-full border-collapse text-xs tabular-nums">
           <thead className="text-[10px] uppercase tracking-wide text-slate-500">
             <tr>
               <th className={`${th} text-left`}>Floor plan</th>
-              {columns.map(([label]) => (
-                <th key={label} className={`${th} text-right`}>
-                  {label}
-                </th>
-              ))}
+              {columns.map(([label, key]) =>
+                key === 'hudFmr' ? (
+                  <th key={label} className={`${th} text-right normal-case`} title={view.hudFmr.label}>
+                    {view.hudFmr.label}
+                  </th>
+                ) : (
+                  <th key={label} className={`${th} text-right`}>
+                    {label}
+                  </th>
+                ),
+              )}
             </tr>
           </thead>
           <tbody>
