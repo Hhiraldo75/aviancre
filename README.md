@@ -72,7 +72,7 @@ and an imported rent roll never leaves the user's machine.
 
 ## How it was validated
 
-- **Four independent Excel validations.** The engine's output was matched to the cent against
+- **Five independent Excel validations.** The engine's output was matched to the cent against
   separately built Excel models for:
   - Atwells Retail Row (retail, NNN)
   - Westminster Office Tower (office, base-year recoveries, vacant-suite lease-up)
@@ -85,15 +85,20 @@ and an imported rent roll never leaves the user's machine.
     from the written rules and inputs, it matched all 228 annual values, all 60
     renovation schedule rows and every return metric
     ([`docs/validation/`](docs/validation/)).
-- **Golden tests** freeze all four results and check every cash-flow line in every year
+  - Industrial Check Flex (industrial, NNN and expense-stop leases: the stop until each
+    lease expires, NNN after it rolls, vacant-suite lease-up). A fictional building made
+    for this check, not in the app. Built only from the written rules, inputs and rent
+    roll, the model matched all 206 annual values and every return metric
+    ([`docs/validation/`](docs/validation/)).
+- **Golden tests** freeze all five results and check every cash-flow line in every year
   within $1, plus price, loan, equity, sale proceeds, both IRRs, minimum DSCR and WALT
-  (Fernhill also checks its loan schedule by year to the cent, and every return metric;
-  the value-add test also checks every renovation schedule row).
+  (Fernhill and the industrial test also check the loan schedule by year to the cent, and
+  every return metric; the value-add test also checks every renovation schedule row).
   They run at the assumption set each Excel model used (pinned in a validation fixture),
   so the app's defaults can follow the market without breaking the match. They also run
   after an assumption edit and reset, and after importing the same rent roll from CSV and
   from Excel.
-- **965 automated tests** (Vitest) across the engine, sensitivity, max bid, rent roll
+- **1,037 automated tests** (Vitest) across the engine, sensitivity, max bid, rent roll
   import and conversion, assumption sets, search, filters and the public-record clients.
 
 ## Real market data
