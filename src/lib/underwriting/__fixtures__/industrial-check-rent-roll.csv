@@ -1,0 +1,19 @@
+Industrial Check Flex: rent roll (fictional sample data)
+Rentable SF 60000; rents are annual $/SF; percentages are decimals
+
+Property
+Asset type,industrial
+Building class,B
+Submarket,port-allens-ave
+
+Leases
+Tenant,Suite,SF,Start,End,Starting rent ($/SF/yr),Escalation type,Escalation value,Lease type,Recovery method,Admin fee,Free rent (months),Renewal option rent ($/SF/yr),Base-year expense amount ($/yr)
+Bluefin Cold Storage,100,18000,2022-01-01,2038-12-31,8.25,steps,2024-01-01: $8.65; 2027-01-01: $9.10; 2030-01-01: $9.75; 2033-01-01: $10.60; 2036-01-01: $11.50,NNN,net,0.1,,,
+Harrow Machine Works,200,12000,2023-06-01,2029-05-31,10.75,fixed $/SF per year,0.35,modified-gross,expense-stop ($3.40/SF),,,,
+Crestline Packaging,300,10000,2021-03-01,2028-02-29,8,fixed % per year,0.03,NNN,net,0.1,,,
+Ternwick Boatworks,400,8000,2026-08-01,2031-12-31,9,fixed % per year,0.03,NNN,net,,5,,
+Quarry Print & Sign,500,5000,2024-05-15,2027-05-14,10.25,fixed % per year,0.025,modified-gross,expense-stop ($2.90/SF),,,,
+
+Vacant suites
+Suite,SF,Expected lease-up (months),Asking rent ($/SF/yr)
+600,7000,6,none (market rent)
