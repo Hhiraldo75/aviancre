@@ -326,7 +326,7 @@ export type AnalystExport = ReturnType<typeof analystExport>
 
 function rentRollSection(property: Property, asOf: ISODate, r: UnderwritingResult) {
   const m = r.metrics
-  const occ = pct(occupancy(property, asOf), 1)
+  const occ = pct(occupancy(property, asOf, r.assumptions.acquisition.analysisStartDate), 1)
   const inPlaceVsMarket = signed(m.inPlaceVsMarket)
   const rr = property.rentRoll
   if (rr.kind === 'multifamily') {

@@ -314,7 +314,10 @@ describe('rent roll validation: warnings still allow the import', () => {
     expectOnly(warned((g) => set(g, ROW.hill, 'Suite', '101')), { severity: 'warning', row: ROW.hill, message: /Suite "101" also appears on row 12/ })
   })
   it('a lease that already expired', () => {
-    expectOnly(warned((g) => set(g, ROW.hill, 'End', '2026-06-30')), { severity: 'warning', row: ROW.hill, message: /expired on 2026-06-30/ })
+    expectOnly(warned((g) => set(g, ROW.hill, 'End', '2026-06-30')), { severity: 'warning', row: ROW.hill, message: /expired on 2026-06-30, before the analysis starts \(2026-11-01\); the suite is treated as vacant space/ })
+  })
+  it('a lease that ends between the analysis date and the analysis start', () => {
+    expectOnly(warned((g) => set(g, ROW.hill, 'End', '2026-10-31')), { severity: 'warning', row: ROW.hill, message: /expires on 2026-10-31.*treated as vacant space/ })
   })
   it('an unused column', () => {
     expectOnly(warned((g) => (g[ROW.leaseHeader - 1][14] = 'Notes')), { severity: 'warning', row: ROW.leaseHeader, message: /column "Notes" isn't used/ })

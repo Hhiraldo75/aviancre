@@ -12,7 +12,7 @@ import type {
 import { HUD_FMR_AS_OF, HUD_FMR_LABEL, HUD_FMR_SOURCE, hudFmrFor } from '../../data/hudFmr'
 import { fmt } from '../format'
 import { bySF } from '../unitRentRoll'
-import { activeLeases, currentRentPerSF, occupancy, yearsBetween } from '../metrics'
+import { activeLeases, currentRentPerSF, occupancy, vacantSpaces, yearsBetween } from '../metrics'
 import { RULE_OF_THUMB } from './defaults'
 import {
   defaultsFor,
@@ -392,7 +392,8 @@ export function rentRollView(property: Property, r: UnderwritingResult, asOf: IS
   const rsf = property.physical.rentableSF.value
   const market = leasing.marketRent.value
   const share = (sf: number) => fmt.pct(sf / rsf, 1)
-  const leases = activeLeases(property, asOf)
+  const leases = activeLeases(property, asOf, start)
+  const vacancies = vacantSpaces(rr, asOf, start)
   /** Market rent in the analysis year of month m, as the engine prices rollover. */
   const marketInMonth = (m: number) => fmt.usdCents(marketRentInYear(leasing, analysisYear(Math.max(0, Math.floor(m)))))
 
@@ -419,7 +420,7 @@ export function rentRollView(property: Property, r: UnderwritingResult, asOf: IS
       renewalOption: renewalOptionText(l),
     }
   })
-  const vacantRows = rr.vacancies.map((v): RentRollRow => {
+  const vacantRows = vacancies.map((v): RentRollRow => {
     const leaseUp = v.expectedLeaseUpMonths ?? leasing.downtimeMonths.value
     return {
       id: v.id,
@@ -440,7 +441,7 @@ export function rentRollView(property: Property, r: UnderwritingResult, asOf: IS
     }
   })
 
-  const totalSF = leases.reduce((s, l) => s + l.leasedSF, 0) + rr.vacancies.reduce((s, v) => s + v.sf, 0)
+  const totalSF = leases.reduce((s, l) => s + l.leasedSF, 0) + vacancies.reduce((s, v) => s + v.sf, 0)
   const first = rr.leases[0]
   return {
     kind: 'commercial',
@@ -449,7 +450,7 @@ export function rentRollView(property: Property, r: UnderwritingResult, asOf: IS
     totals: {
       sf: fmt.int(totalSF),
       pctOfBuilding: share(totalSF),
-      occupancy: fmt.pct(occupancy(property, asOf), 1),
+      occupancy: fmt.pct(occupancy(property, asOf, start), 1),
       walt: m.walt === null ? '—' : fmt.years(m.walt),
       rent: m.inPlaceRent === null ? '—' : fmt.usdCents(m.inPlaceRent),
       market: `Yr 1 ${fmt.usdCents(m.marketRent)}`,

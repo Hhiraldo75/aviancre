@@ -248,6 +248,36 @@ describe('expense stop at rollover', () => {
   })
 })
 
+describe('leases that end before the analysis starts', () => {
+  const current = testLease({ type: 'none' }, { id: 'T2', suite: '2' })
+  const vacantSuite: VacantSpace = { id: 'V1', suite: '1', sf: 1_200 }
+  const run = (p: Property) => {
+    const { generatedAt: _g, propertyId: _p, ...rest } = underwrite(p, AS_OF, withPurchasePrice(defaultAssumptions(p, AS_OF), 500_000))
+    return rest
+  }
+  // Expired before the analysis date, and between it and the Nov 1 analysis start.
+  for (const expirationDate of ['2026-06-30', '2026-10-31']) {
+    const p = withRentRoll([testLease({ type: 'none' }, { expirationDate }), current], [], 2_400)
+
+    it(`ended ${expirationDate}: every rentable SF stays in the model`, () => {
+      for (const m of monthsFor(p)) expect(m.potentialSF).toBeCloseTo(2_400, 6)
+    })
+    it(`ended ${expirationDate}: the same run as a listed vacant suite of that SF`, () => {
+      expect(run(p)).toEqual(run(withRentRoll([current], [vacantSuite], 2_400)))
+      // Vacant for the 9-month retail downtime, then a 100% new-tenant lease.
+      const m = monthsFor(p)
+      expect(m[8].occupiedSF).toBe(1_200)
+      expect(m[9].occupiedSF).toBe(2_400)
+      expect(m[9].tenantImprovements).toBeCloseTo(30 * 1_200, 6)
+    })
+  }
+  it('still rolls a lease that ends in the first month with a renewal blend', () => {
+    const m = monthsFor(withRentRoll([testLease({ type: 'none' }, { expirationDate: '2026-11-30' }), current], [], 2_400))
+    expect(m[0].occupiedSF).toBe(2_400)
+    expect(m[3].tenantImprovements).toBeCloseTo((0.7 * 10 + 0.3 * 30) * 1_200, 6)
+  })
+})
+
 describe('general vacancy floor', () => {
   it('adds nothing when modeled vacancy already exceeds the floor', () => {
     expect(generalVacancy(0.05, 1_000_000, 70_000)).toBe(0)

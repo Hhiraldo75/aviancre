@@ -1,5 +1,5 @@
 import type { ISODate, Property } from '../types'
-import { isLeaseActive } from './metrics'
+import { isLeaseActive, vacantSpaces } from './metrics'
 
 export interface StackSegment {
   key: string
@@ -23,7 +23,8 @@ export interface StackFloor {
  */
 export function stackingPlan(p: Property, asOf: ISODate): StackFloor[] | null {
   if (p.rentRoll.kind !== 'commercial') return null
-  const { leases, vacancies } = p.rentRoll
+  const { leases } = p.rentRoll
+  const vacancies = vacantSpaces(p.rentRoll, asOf)
   const hasFloors = leases.some((l) => l.floors?.length) || vacancies.some((v) => v.floors?.length)
   if (!hasFloors) return null
 

@@ -32,6 +32,7 @@ import {
   type TableRow,
 } from './rentRollCells'
 import { estimate, fromImport } from './sourced'
+import { analysisStartFor } from './underwriting/timeline'
 import { readUnits, unitMix } from './unitRentRoll'
 
 /**
@@ -67,7 +68,7 @@ export interface RentRollImport {
 
 export interface ImportOptions {
   fileName: string
-  /** Analysis date, for the expired-lease warning. */
+  /** Analysis date; the expired-lease warning compares with the analysis start after it. */
   asOf: ISODate
   /** Overrides for the file's property block (the app's pickers, the CLI flags). */
   details?: DealDetails
@@ -333,11 +334,29 @@ export function parseRentRoll(grid: Cell[][], opts: ImportOptions): RentRollImpo
       if (first !== undefined) warn(`Suite "${suite}" also appears on row ${first}.`, row, 'Suite')
       else suites.set(suite, row)
     }
+    // As vacantSpaces() reads them: a suite the file also lists as vacant or under a current lease is counted there.
+    const start = analysisStartFor(opts.asOf)
+    const listed = new Set(
+      [
+        ...(vacantTable?.rows ?? []).map(({ get }) => text(get('suite'))),
+        ...(leaseTable?.rows ?? []).flatMap(({ get }) => {
+          const [from, to] = [parseDate(get('start')), parseDate(get('end'))]
+          return from && to && from <= opts.asOf && to >= start ? [text(get('suite'))] : []
+        }),
+      ].filter(Boolean),
+    )
     for (const { row, get } of leaseTable?.rows ?? []) {
       const end = parseDate(get('end'))
-      if (end && end < opts.asOf) {
-        warn(`Lease expired on ${end}, before the analysis date (${opts.asOf}); the suite is treated as rolling over.`, row, 'End')
-      }
+      if (!end || end >= start) continue
+      const suite = text(get('suite'))
+      warn(
+        `Lease ${end < opts.asOf ? 'expired' : 'expires'} on ${end}, before the analysis starts (${start}); ` +
+          (listed.has(suite)
+            ? `the lease is ignored, because suite "${suite}" is also listed as vacant or under a current lease.`
+            : 'the suite is treated as vacant space and leased up like any vacant suite.'),
+        row,
+        'End',
+      )
     }
     // Totals from every row's SF cell, so a row with an error elsewhere still counts.
     const sumSF = (rows: TableRow<'sf'>[] = []) =>

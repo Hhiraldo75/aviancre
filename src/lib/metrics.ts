@@ -1,4 +1,4 @@
-import type { ISODate, Lease, Property } from '../types'
+import type { CommercialRentRoll, ISODate, Lease, Property, VacantSpace } from '../types'
 
 /**
  * Pure, testable property metrics. Every function takes an `asOf` date so
@@ -50,13 +50,33 @@ export function currentRentPerSF(lease: Lease, asOf: ISODate): number {
   }
 }
 
-export function activeLeases(property: Property, asOf: ISODate): Lease[] {
+/** Leases active on `asOf`; with a later `from` (the analysis start), without those that end before it. */
+export function activeLeases(property: Property, asOf: ISODate, from: ISODate = asOf): Lease[] {
   if (property.rentRoll.kind !== 'commercial') return []
-  return property.rentRoll.leases.filter((l) => isLeaseActive(l, asOf))
+  return property.rentRoll.leases.filter((l) => isLeaseActive(l, asOf) && l.expirationDate >= from)
+}
+
+/**
+ * Vacant space on `from`: the rent roll's vacant suites, plus the suite of each
+ * lease that ended before then (same SF, no asking rent or lease-up time of its
+ * own). A suite the rent roll also lists as vacant or under a current lease is
+ * counted there, and a suite with several ended leases once, at the latest.
+ */
+export function vacantSpaces(rentRoll: CommercialRentRoll, asOf: ISODate, from: ISODate = asOf): VacantSpace[] {
+  const { leases, vacancies } = rentRoll
+  const current = leases.filter((l) => isLeaseActive(l, asOf) && l.expirationDate >= from)
+  const taken = new Set([...current, ...vacancies].map((x) => x.suite).filter(Boolean))
+  const expired: VacantSpace[] = []
+  for (const l of leases.filter((x) => x.expirationDate < from).sort((a, b) => b.expirationDate.localeCompare(a.expirationDate))) {
+    if (taken.has(l.suite)) continue
+    if (l.suite) taken.add(l.suite)
+    expired.push({ id: `${l.id}-expired`, suite: l.suite, sf: l.leasedSF, floors: l.floors })
+  }
+  return [...vacancies, ...expired]
 }
 
 /** Physical occupancy: leased SF / rentable SF, or occupied units / total units. */
-export function occupancy(property: Property, asOf: ISODate): number {
+export function occupancy(property: Property, asOf: ISODate, from: ISODate = asOf): number {
   const rr = property.rentRoll
   if (rr.kind === 'multifamily') {
     const units = rr.unitTypes.reduce((s, u) => s + u.unitCount, 0)
@@ -64,12 +84,12 @@ export function occupancy(property: Property, asOf: ISODate): number {
     return units ? occupied / units : 0
   }
   const rsf = property.physical.rentableSF.value
-  const leased = activeLeases(property, asOf).reduce((s, l) => s + l.leasedSF, 0)
+  const leased = activeLeases(property, asOf, from).reduce((s, l) => s + l.leasedSF, 0)
   return rsf ? leased / rsf : 0
 }
 
 /** Annual in-place base rent (commercial) or annualized in-place rent (multifamily). */
-export function inPlaceAnnualRent(property: Property, asOf: ISODate): number {
+export function inPlaceAnnualRent(property: Property, asOf: ISODate, from: ISODate = asOf): number {
   const rr = property.rentRoll
   if (rr.kind === 'multifamily') {
     return rr.unitTypes.reduce(
@@ -77,21 +97,21 @@ export function inPlaceAnnualRent(property: Property, asOf: ISODate): number {
       0,
     )
   }
-  return activeLeases(property, asOf).reduce((s, l) => s + l.leasedSF * currentRentPerSF(l, asOf), 0)
+  return activeLeases(property, asOf, from).reduce((s, l) => s + l.leasedSF * currentRentPerSF(l, asOf), 0)
 }
 
 /**
  * Average in-place rent in the same basis as market rent:
  * $/SF/yr for commercial, $/unit/month for multifamily.
  */
-export function averageInPlaceRent(property: Property, asOf: ISODate): number | null {
+export function averageInPlaceRent(property: Property, asOf: ISODate, from: ISODate = asOf): number | null {
   const rr = property.rentRoll
   if (rr.kind === 'multifamily') {
     const occupied = rr.unitTypes.reduce((s, u) => s + u.occupiedUnits, 0)
     return occupied ? inPlaceAnnualRent(property, asOf) / 12 / occupied : null
   }
-  const leasedSF = activeLeases(property, asOf).reduce((s, l) => s + l.leasedSF, 0)
-  return leasedSF ? inPlaceAnnualRent(property, asOf) / leasedSF : null
+  const leasedSF = activeLeases(property, asOf, from).reduce((s, l) => s + l.leasedSF, 0)
+  return leasedSF ? inPlaceAnnualRent(property, asOf, from) / leasedSF : null
 }
 
 /**
@@ -106,10 +126,10 @@ export function markToMarket(property: Property, asOf: ISODate): number | null {
 
 /**
  * Weighted average lease term remaining, in years, weighted by SF. Commercial only.
- * Leases active on `asOf`; term measured from `from` (e.g. the analysis start), never below zero.
+ * Leases active on `asOf` that run to `from` (e.g. the analysis start) or later; term measured from there.
  */
 export function walt(property: Property, asOf: ISODate, from: ISODate = asOf): number | null {
-  const leases = activeLeases(property, asOf)
+  const leases = activeLeases(property, asOf, from)
   const totalSF = leases.reduce((s, l) => s + l.leasedSF, 0)
   if (!totalSF) return null
   return leases.reduce((s, l) => s + l.leasedSF * Math.max(0, yearsBetween(from, l.expirationDate)), 0) / totalSF

@@ -117,7 +117,7 @@ export function underwrite(
   const cashOnCashByYear = cashFlows.map((c) => c.cashFlowAfterDebt / equity)
 
   const loanConstant = hasDebt ? payment(1, rate / 12, amortMonths) * 12 : null
-  const inPlaceRent = averageInPlaceRent(property, asOf)
+  const inPlaceRent = averageInPlaceRent(property, asOf, a.acquisition.analysisStartDate)
   const marketRent = a.leasing.marketRent.value
 
   const metrics: UnderwritingMetrics = {

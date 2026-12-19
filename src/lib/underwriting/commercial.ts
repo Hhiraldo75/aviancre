@@ -1,5 +1,5 @@
 import type { ISODate, Lease, Property, Recovery, UnderwritingAssumptions } from '../../types'
-import { activeLeases, currentRentPerSF } from '../metrics'
+import { activeLeases, currentRentPerSF, vacantSpaces } from '../metrics'
 import { monthlyRecovery } from './recoveries'
 import { blendTerms, marketRentInYear, overlap, termsOf } from './rollover'
 import { analysisYear, calendarYear, monthAfter, monthStart } from './timeline'
@@ -62,7 +62,8 @@ function firstMonthOnOrAfter(start: ISODate, date: ISODate): number {
 /**
  * Monthly lease-by-lease cash flows for a commercial property: in-place leases
  * to expiration, then a chain of blended speculative leases; vacant suites
- * lease up on new-tenant terms and then roll the same way.
+ * (and suites whose lease ended before the analysis starts) lease up on
+ * new-tenant terms and then roll the same way.
  */
 export function commercialMonths(property: Property, a: UnderwritingAssumptions, asOf: ISODate): CommercialMonths {
   if (property.rentRoll.kind !== 'commercial') throw new Error(`${property.id} is not commercial`)
@@ -171,7 +172,7 @@ export function commercialMonths(property: Property, a: UnderwritingAssumptions,
     }
   }
 
-  for (const lease of activeLeases(property, asOf)) {
+  for (const lease of activeLeases(property, asOf, start)) {
     const endMonth = Math.min(N, monthAfter(start, lease.expirationDate))
     const freeEnd = firstMonthOnOrAfter(start, lease.commencementDate) + (lease.freeRentMonths ?? 0)
     for (let m = 0; m < endMonth; m++) {
@@ -207,7 +208,7 @@ export function commercialMonths(property: Property, a: UnderwritingAssumptions,
     leasing.vacantSpaceRecovery === 'base-year'
       ? { method: 'base-year', baseYear: startCalYear }
       : { method: leasing.vacantSpaceRecovery }
-  for (const v of property.rentRoll.vacancies) {
+  for (const v of vacantSpaces(property.rentRoll, asOf, start)) {
     rollChain(v.sf, 0, vacantRecovery, {
       downtimeMonths: v.expectedLeaseUpMonths ?? leasing.downtimeMonths.value,
       renewalProbability: 0,

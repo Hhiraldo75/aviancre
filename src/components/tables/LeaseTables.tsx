@@ -1,6 +1,6 @@
 import type { CommercialRentRoll, ISODate, MultifamilyRentRoll } from '../../types'
 import { fmt } from '../../lib/format'
-import { currentRentPerSF, isLeaseActive, monthsUntil } from '../../lib/metrics'
+import { currentRentPerSF, isLeaseActive, monthsUntil, vacantSpaces } from '../../lib/metrics'
 import { bySF } from '../../lib/unitRentRoll'
 import SourceBadge from '../ui/SourceBadge'
 
@@ -46,7 +46,7 @@ export function LeaseRegistryTable({ rentRoll, asOf }: { rentRoll: CommercialRen
             </tr>
           )
         })}
-        {rentRoll.vacancies.map((v) => (
+        {vacantSpaces(rentRoll, asOf).map((v) => (
           <tr key={v.id} className="border-t border-slate-700/70 text-slate-400">
             <td className="py-1.5 pr-2 italic">Vacant – {v.suite}</td>
             <td className="py-1.5 text-right tabular-nums">{fmt.int(v.sf)}</td>

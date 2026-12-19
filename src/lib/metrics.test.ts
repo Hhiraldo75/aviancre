@@ -7,6 +7,7 @@ import {
   markToMarket,
   occupancy,
   occupancyColor,
+  vacantSpaces,
   walt,
   wholeYearsBetween,
 } from './metrics'
@@ -24,6 +25,28 @@ const firstLease = (id: string, tenant: string) => {
   if (!l) throw new Error(`missing ${tenant}`)
   return l
 }
+
+describe('vacantSpaces', () => {
+  const atwells = byId('sample-atwells-retail-row')
+  if (atwells.rentRoll.kind !== 'commercial') throw new Error('not commercial')
+  const rr = atwells.rentRoll
+  const [lease] = rr.leases
+  const ended = (id: string, suite: string, expirationDate: string) => ({ ...lease, id, suite, leasedSF: 1_000, expirationDate })
+  const suites = (leases: typeof rr.leases, from?: string) => vacantSpaces({ ...rr, leases }, AS_OF, from).map((v) => [v.suite, v.sf])
+
+  it('is the listed suites when no lease has ended', () => {
+    expect(vacantSpaces(rr, AS_OF, '2026-11-01')).toEqual(rr.vacancies)
+  })
+  it('adds the suite of a lease that ended before the given date', () => {
+    expect(suites([...rr.leases, ended('X', '900', '2026-06-30')])).toEqual([['200', 3_600], ['900', 1_000]])
+    expect(suites([...rr.leases, ended('X', '900', '2026-10-31')])).toEqual([['200', 3_600]])
+    expect(suites([...rr.leases, ended('X', '900', '2026-10-31')], '2026-11-01')).toEqual([['200', 3_600], ['900', 1_000]])
+  })
+  it('never counts a suite twice', () => {
+    const extra = [ended('A', '200', '2026-06-30'), ended('B', lease.suite, '2026-06-30'), ended('C', '900', '2025-06-30'), ended('D', '900', '2026-06-30')]
+    expect(vacantSpaces({ ...rr, leases: [...rr.leases, ...extra] }, AS_OF).map((v) => v.id)).toEqual([rr.vacancies[0].id, 'D-expired'])
+  })
+})
 
 describe('wholeYearsBetween', () => {
   it('counts only completed anniversaries', () => {
