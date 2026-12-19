@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { Escalation, Lease, Property, VacantSpace } from '../../types'
 import { SAMPLE_PROPERTIES } from '../../data/sampleProperties'
 import { estimate } from '../sourced'
-import { commercialMonths, renewalOption } from './commercial'
+import { commercialMonths, renewalOption, rolledRecovery } from './commercial'
 import { defaultAssumptions, withPurchasePrice } from './defaults'
 import { irr, loanSchedule, npv, payment } from './finance'
 import { monthlyRecovery } from './recoveries'
@@ -206,6 +206,45 @@ describe('expense recoveries', () => {
     it('does not carry over to the rolled lease, which uses the opex of the year it starts in', () => {
       for (let m = 12; m < estimated.length; m++) expect(entered[m].expenseRecoveries).toBe(estimated[m].expenseRecoveries)
     })
+  })
+})
+
+describe('expense stop at rollover', () => {
+  // The example in docs/UNDERWRITING.md: 10,000 of 50,000 SF, $4.10 stop, $200,000 growing 3%/yr; the lease
+  // ends with year 3 and the next starts after 0.3 × 4 = 1.2 months of downtime.
+  const p = withRentRoll(
+    [testLease({ type: 'none' }, { leasedSF: 10_000, expirationDate: '2029-10-31', leaseType: 'modified-gross', recovery: { method: 'expense-stop', stopPerSF: 4.1 } })],
+    [],
+    50_000,
+  )
+  const a = defaultAssumptions(p, AS_OF)
+  a.leasing.downtimeMonths = estimate(4, 'test')
+  a.operating.expenses[0].annualAmount = estimate(200_000, 'test')
+  const recoveries = (x: typeof a) => {
+    const { months } = commercialMonths(p, x, AS_OF)
+    return (year: number) => months.slice((year - 1) * 12, year * 12).reduce((s, m) => s + m.expenseRecoveries, 0)
+  }
+
+  it('keeps the stop until the lease expires, then pays NNN', () => {
+    const inYear = recoveries(a)
+    expect(inYear(1)).toBe(0)
+    expect(inYear(2)).toBeCloseTo(200, 6)
+    expect(inYear(3)).toBeCloseTo(1_436, 6)
+    expect(inYear(4)).toBeCloseTo(39_338.172, 6) // 20% × $218,545.40 × 10.8 / 12
+    expect(inYear(5)).toBeCloseTo(0.2 * 200_000 * 1.03 ** 4, 6)
+  })
+  it('applies to the renewal share too', () => {
+    const renews = structuredClone(a)
+    renews.leasing.renewalProbability = estimate(1, 'test')
+    expect(recoveries(renews)(4)).toBeCloseTo(0.2 * 200_000 * 1.03 ** 3, 6)
+  })
+  it('keeps the stop where market rent is gross (office), and leaves other recoveries alone', () => {
+    const stop = { method: 'expense-stop', stopPerSF: 4.1 } as const
+    const net = { method: 'net', adminFeePct: 0.1 } as const
+    expect(rolledRecovery(stop, { vacantSpaceRecovery: 'net' }, 2030)).toEqual({ method: 'net' })
+    expect(rolledRecovery(stop, { vacantSpaceRecovery: 'base-year' }, 2030)).toEqual(stop)
+    expect(rolledRecovery(net, { vacantSpaceRecovery: 'net' }, 2030)).toEqual(net)
+    expect(rolledRecovery({ method: 'base-year', baseYear: 2020, baseYearExpenses: 1 }, { vacantSpaceRecovery: 'base-year' }, 2030)).toEqual({ method: 'base-year', baseYear: 2030 })
   })
 })
 

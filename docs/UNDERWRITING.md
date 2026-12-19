@@ -280,17 +280,17 @@ These are decisions made where the spec is silent. Match them when you rebuild t
    **Expense stops:**
    - Each month, recovery = leased SF × max(0, the analysis year's recoverable expenses ÷ rentable SF − stop) ÷ 12.
    - Below the stop the recovery is 0. It is never a credit to the tenant, and a shortfall in one year doesn't carry into another.
-   - The stop is a fixed $/SF. It doesn't grow with expenses, and it stays the same when the lease rolls (see 6).
+   - The stop is a fixed $/SF that doesn't grow with expenses. It applies until the original lease expires; the next lease is NNN in a retail or industrial building (see 6).
    - An expense-stop lease pays no admin fee.
 
-   **Expense-stop example.** A tenant leases 10,000 SF of a 50,000 SF building with a $4.10/SF stop. Recoverable expenses are $200,000 in year 1 ($4.00/SF) and grow 3% a year. In year 4 the lease rolls with 1.2 months of downtime, so the suite is occupied for 10.8 months; the next lease keeps the $4.10 stop.
+   **Expense-stop example.** A tenant leases 10,000 SF of a 50,000 SF building with a $4.10/SF stop. Recoverable expenses are $200,000 in year 1 ($4.00/SF) and grow 3% a year. In year 4 the lease rolls with 1.2 months of downtime, so the suite is occupied for 10.8 months; the next lease is NNN, so it pays its full 20% share of expenses.
 
-   | Year | Expenses/SF | Over the stop | Months occupied | Recovery |
-   |---|---|---|---|---|
-   | 1 | $4.0000 | $0 (below the stop) | 12 | $0 |
-   | 2 | $4.1200 | $0.0200 | 12 | 10,000 × $0.0200 = $200.00 |
-   | 3 | $4.2436 | $0.1436 | 12 | 10,000 × $0.1436 = $1,436.00 |
-   | 4 | $4.3709 | $0.2709 | 10.8 | 10,000 × $0.270908 × 10.8 / 12 = $2,438.17 |
+   | Year | Lease | Expenses/SF | Paid by the tenant/SF | Months occupied | Recovery |
+   |---|---|---|---|---|---|
+   | 1 | $4.10 stop | $4.0000 | $0 (below the stop) | 12 | $0 |
+   | 2 | $4.10 stop | $4.1200 | $0.0200 | 12 | 10,000 × $0.0200 = $200.00 |
+   | 3 | $4.10 stop | $4.2436 | $0.1436 | 12 | 10,000 × $0.1436 = $1,436.00 |
+   | 4 | NNN | $4.3709 | $4.3709 (all of it) | 10.8 | 10,000 × $4.370908 × 10.8 / 12 = $39,338.17 |
 
    **Base-year expenses.** If the lease has a *base-year expense amount* (`recovery.baseYearExpenses`: building-wide recoverable expenses in the base year, $/yr, from the lease abstract), the engine uses it as entered. If it is blank, the engine estimates it as base-year expense = year-1 opex × (1+g)^(base year − 2026), where 2026 is the first calendar year of the analysis. Rolled (speculative) leases never inherit the entered amount. They use the opex of the analysis year they start in (see 6). The estimate is conservative. Year 1 runs Nov 2026–Oct 2027, so it is mostly 2027 expenses, but it is treated as calendar 2026. That overstates each base year by about one year of growth, which understates recoveries.
 4. **Rollover (Argus-style blending).** With renewal probability p, each term is the weighted average p × renewal + (1−p) × new: downtime (renewal = 0), free rent months, TI/SF and rent/SF. Leasing commissions are blended in dollars (see 7). Term months are blended the same way and rounded to whole months (e.g. 0.65 × 60 + 0.35 × 84 = 68.4 → 68). Renewal rent is market rent, unless the lease has a `RenewalOption`:
@@ -306,10 +306,11 @@ These are decisions made where the spec is silent. Match them when you rebuild t
    - The next lease starts at B = E + blended downtime. Its free rent runs from B to B + blended free months, and it ends at B + term. That end, fractional or not, is the E of the lease after it.
    - Each month takes the share of itself that falls in each span, times the next lease's monthly rent: E to B + term goes to GPR, E to B also to absorption/turnover vacancy, and B to B + free months also to free rent. The lease is occupied, and pays recoveries, from B to B + term.
    - A month in which one lease ends and the next begins gets a share of both.
-6. **Speculative leases** escalate at the new-lease escalation rate on each anniversary of their start. They keep the expiring lease's recovery structure. A base year is reset to the calendar year matching the analysis year the new lease occupies (first calendar year + analysis year − 1). They roll again if they expire within the 132 months. TI and LC are paid in the first occupied month.
+6. **Speculative leases** escalate at the new-lease escalation rate on each anniversary of their start. They keep the expiring lease's recovery structure, except an expense stop in a retail or industrial building, which becomes NNN. A base year is reset to the calendar year matching the analysis year the new lease occupies (first calendar year + analysis year − 1). They roll again if they expire within the 132 months. TI and LC are paid in the first occupied month.
    - Rent in month n is the starting rent × (1 + escalation)^⌊max(0, n − 1 − B) / 12⌋, with B from 5. After a fractional start, the month containing the anniversary stays at the old rent and the bump starts the next month.
-   - The recovery structure they keep includes a `net` lease's admin fee and an expense stop at its original $/SF. The stop is not reset to current expenses, although the rent resets to market.
-   - The industrial and retail market rents are NNN rents. So a rolled expense-stop lease there pays a net rent while the landlord still carries expenses up to the stop, which understates NOI.
+   - A `net` lease's admin fee carries over to the leases after it.
+   - When an expense-stop lease rolls in a retail or industrial building, the next lease is `net` with no admin fee, for both the renewal and the new-tenant share. Market rent there is quoted NNN, so the rent and the recovery reset together. Every lease after that is `net` too.
+   - In an office or mixed-use building, where market rent is quoted gross, a rolled lease keeps its expense stop at the original $/SF.
    - TI and LC fall in month ⌊B⌋ + 1 (the month containing the start). They are paid in full on all of the suite's SF, even if that month is partly vacant or the term runs past month 132.
    - A lease that runs past month 132 never rolls in the model.
    - In-place leases carry no TI or LC: anything still owed on them at closing is not modeled.

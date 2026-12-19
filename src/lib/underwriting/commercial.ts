@@ -144,10 +144,7 @@ export function commercialMonths(property: Property, a: UnderwritingAssumptions,
       )
       if (lease.termMonths < 1) break
       const occEnd = occStart + lease.termMonths
-      const leaseRecovery: Recovery =
-        recovery.method === 'base-year'
-          ? { method: 'base-year', baseYear: startCalYear + analysisYear(Math.floor(occStart)) - 1 }
-          : recovery
+      const leaseRecovery = rolledRecovery(recovery, leasing, startCalYear + analysisYear(Math.floor(occStart)) - 1)
 
       const firstOccupied = Math.floor(occStart)
       if (firstOccupied < N) {
@@ -219,6 +216,23 @@ export function commercialMonths(property: Property, a: UnderwritingAssumptions,
   }
 
   return { months, expiringSFByYear, inPlaceExpiringSFByYear, aboveMarketOptions }
+}
+
+/**
+ * Recovery of the lease that follows an expiration, renewal and new-tenant
+ * shares alike. A base year resets to the calendar year the lease starts in.
+ * An expense stop becomes NNN (no admin fee) where market rent is quoted NNN,
+ * i.e. where vacant space leases NNN: retail and industrial. Anything else
+ * carries over, including an expense stop in a gross-rent (office) building.
+ */
+export function rolledRecovery(
+  recovery: Recovery,
+  leasing: Pick<UnderwritingAssumptions['leasing'], 'vacantSpaceRecovery'>,
+  startYear: number,
+): Recovery {
+  if (recovery.method === 'base-year') return { method: 'base-year', baseYear: startYear }
+  if (recovery.method === 'expense-stop' && leasing.vacantSpaceRecovery === 'net') return { method: 'net' }
+  return recovery
 }
 
 export interface RenewalOptionTerms {
