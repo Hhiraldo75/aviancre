@@ -1,0 +1,98 @@
+AVIANCRE underwriting: Industrial Check Flex
+Analysis start 2026-11-01; losses and costs are positive amounts
+
+Line,Year 0,Year 1,Year 2,Year 3,Year 4,Year 5,Year 6,Year 7,Year 8,Year 9,Year 10,"Year 11 (forward, raw)",Year 11 (normalized for sale)
+Occupancy,,0.9333,0.9833,0.98,1,1,0.9667,0.9833,0.98,1,1,0.9667,
+Gross potential rent,,586096.0744,589290.0946,583571.036,582697.8806,596922.317,612044.8678,640250.7105,658311.0761,673964.2495,701959.177,723001.2137,723001.2137
+Less: absorption & turnover vacancy,,36000,9315,11569.23,0,0,21378.3535,11063.2979,13740.616,0,0,25390.7777,0
+Less: free rent,,24750,4657.5,5784.615,0,0,10689.1768,5531.649,6870.308,0,0,12695.3888,0
+Expense recoveries,,143641.6667,166370.75,188592.18,223025.5807,229716.3481,229072.5571,239437.3368,246220.7479,258547.7736,266304.2068,265557.8766,265557.8766
+Other income,,0,0,0,0,0,0,0,0,0,0,0,0
+Less: general vacancy,,486.8871,28468.0422,27038.9308,40286.1731,41331.9333,20677.5177,32921.1044,31485.9752,46625.6012,48413.1692,24037.1768,49427.9545
+Less: credit loss,,6685.0085,7132.203,7277.7044,7654.3729,7853.0673,7883.7238,8301.72,8524.3492,8858.8642,9198.5021,9264.3575,9391.3114
+Effective gross income,,661815.8454,706088.0993,720492.7358,757782.9153,777453.6645,780488.6531,821870.276,843910.5755,877027.5577,910651.7125,917171.3894,929739.8244
+Operating expenses (incl. mgmt),,214854.4754,222032.643,228490.2821,235815.2525,242797.8279,249473.1041,257496.3061,265142.721,273330.9926,281750.3222,289578.8357,289955.8887
+  of which management fee,,19854.4754,21182.643,21614.7821,22733.4875,23323.6099,23414.6596,24656.1083,25317.3173,26310.8267,27319.5514,27515.1417,27892.1947
+Net operating income,,446961.3701,484055.4563,492002.4537,521967.6629,534655.8367,531015.549,564373.9699,578767.8544,603696.5651,628901.3902,627592.5537,639783.9356
+Tenant improvements,,49500,29000,34800,0,0,58000,29000,34800,0,0,58000,58000
+Leasing commissions,,29386.0667,19287.294,23954.8192,0,0,44265.227,22907.255,28450.8107,0,0,52573.204,52573.204
+Capital reserves,,9000,9000,9000,9000,9000,9000,9000,9000,9000,9000,9000,9000
+Cash flow before debt,,359075.3034,426768.1623,424247.6345,512967.6629,525655.8367,419750.322,503466.7149,506517.0437,594696.5651,619901.3902,508019.3498,520210.7317
+Debt service,,222637.3617,222637.3617,258526.0259,258526.0259,258526.0259,258526.0259,258526.0259,258526.0259,258526.0259,258526.0259,,
+Cash flow after debt,,136437.9417,204130.8006,165721.6086,254441.6369,267129.8107,161224.296,244940.6889,247991.0178,336170.5392,361375.3643,,
+Net sale proceeds,,0,0,0,0,0,0,0,0,0,7646198.2553,,
+Loan payoff,,0,0,0,0,0,0,0,0,0,2996415.2495,,
+Unlevered cash flow,-5706487.9324,359075.3034,426768.1623,424247.6345,512967.6629,525655.8367,419750.322,503466.7149,506517.0437,594696.5651,8266099.6455,,
+Levered cash flow,-2366927.5069,136437.9417,204130.8006,165721.6086,254441.6369,267129.8107,161224.296,244940.6889,247991.0178,336170.5392,5011158.3701,,
+
+Metric,Value
+Purchase price,"$5,622,156"
+Price per SF,$94
+"Total cost (incl. closing, capex)","$5,706,488"
+Going-in cap rate,7.95%
+Loan amount,"$3,373,293"
+Equity required,"$2,366,928"
+Year-11 NOI (raw),"$627,593"
+"Year-11 NOI (normalized, used for sale)","$639,784"
+Exit value (gross),"$7,802,243"
+Net sale proceeds,"$7,646,198"
+Loan payoff at sale,"$2,996,415"
+Unlevered IRR,10.35%
+Levered IRR,14.15%
+Unlevered equity multiple,2.20x
+Levered equity multiple,2.97x
+NPV (unlevered),"$1,021,692"
+Debt yield (year-1 NOI / loan),13.25%
+Minimum DSCR,1.90x
+DSCR by year,2.01 | 2.17 | 1.90 | 2.02 | 2.07 | 2.05 | 2.18 | 2.24 | 2.34 | 2.43
+Average cash-on-cash,10.05%
+Cash-on-cash by year,5.8% | 8.6% | 7.0% | 10.7% | 11.3% | 6.8% | 10.3% | 10.5% | 14.2% | 15.3%
+WALT (years),5.80
+In-place vs market rent,$9.73 vs $9.00/SF/yr (+8.2%)
+
+Warning
+33% of rentable SF rolls in year 6. That year's cash flow depends on renewals.
+
+Note
+
+Assumption,Value,Source,Source type
+scenario,base,,
+acquisition.purchasePrice,5622155.5984,Analyst input,imported
+acquisition.marketCapRate,0.0795,Analyst input,imported
+acquisition.closingCostsPct,0.015,Analyst input,imported
+acquisition.analysisStartDate,2026-11-01,,
+acquisition.holdYears,10,Analyst input,imported
+acquisition.initialCapex,0,Analyst input,imported
+leasing.marketRent,9,Analyst input,imported
+leasing.marketRentGrowth,0.035,Analyst input,imported
+leasing.renewalProbability,0.7,Analyst input,imported
+leasing.downtimeMonths,4,Analyst input,imported
+leasing.newLease.termMonths,60,Analyst input,imported
+leasing.newLease.freeRentMonths,2,Analyst input,imported
+leasing.newLease.tiPerSF,5,Analyst input,imported
+leasing.newLease.leasingCommissionPct,0.06,Analyst input,imported
+leasing.renewal.termMonths,60,Analyst input,imported
+leasing.renewal.freeRentMonths,0,Analyst input,imported
+leasing.renewal.tiPerSF,2,Analyst input,imported
+leasing.renewal.leasingCommissionPct,0.03,Analyst input,imported
+leasing.newLeaseEscalationPct,0.03,Analyst input,imported
+leasing.vacantSpaceRecovery,net,,
+operating.generalVacancyPct,0.05,Analyst input,imported
+operating.creditLossPct,0.01,Analyst input,imported
+"operating.expenses[Operating expenses (taxes, insurance, CAM)].annualAmount",195000,Analyst input,imported
+"operating.expenses[Operating expenses (taxes, insurance, CAM)].recoverable",true,,
+operating.expenseGrowth,0.03,Analyst input,imported
+operating.managementFeePct,0.03,Analyst input,imported
+operating.capitalReservesPerYear,0.15,Analyst input,imported
+debt.enabled,true,,
+debt.ltv,0.6,Analyst input,imported
+debt.rate.type,fixed,,
+debt.rate.rate,0.066,Analyst input,imported
+debt.amortizationYears,30,Analyst input,imported
+debt.interestOnlyYears,2,Analyst input,imported
+debt.loanFeesPct,0.01,Analyst input,imported
+exit.exitCapRate,0.082,Analyst input,imported
+exit.sellingCostsPct,0.02,Analyst input,imported
+exit.capForwardNOI,true,,
+discountRate,0.08,Analyst input,imported
+targetLeveredIRR,0.1,Analyst input,imported

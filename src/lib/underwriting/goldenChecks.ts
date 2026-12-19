@@ -4,13 +4,18 @@
  * Test-only; nothing in the app imports this.
  */
 import { expect, it } from 'vitest'
-import type { AnnualCashFlow, ISODate, Property, UnderwritingResult } from '../../types'
+import type { AnnualCashFlow, ISODate, Property, UnderwritingMetrics, UnderwritingResult } from '../../types'
 import { parseCSV } from '../csv'
 import { parseAssumptionSetFile, type SavedAssumptionSet } from './assumptionSets'
+import { loanSchedule } from './finance'
 
 const DOLLARS = 1
 const RATE = 0.0001
 const DSCR = 0.01
+/** The loan schedule is frozen at full precision, so it is held to the cent. */
+const CENT = 0.01
+/** Rates, multiples, DSCRs and WALT in the frozen JSON are at full precision. */
+const RATIO = 1e-6
 /** Years. WALT runs from the analysis start (Nov 1, 2026), not the Oct 4 analysis date. */
 const WALT = 0.01
 
@@ -176,5 +181,57 @@ export function goldenChecks(r: UnderwritingResult, fixture: string) {
     const walt = metricValue('WALT (years)')
     if (walt === 'n/a') expect(r.metrics.walt).toBeNull()
     else expect(Math.abs(r.metrics.walt! - Number(walt))).toBeLessThanOrEqual(WALT)
+  })
+}
+
+type LoanTotals = Record<'interest' | 'principal' | 'payment', number>
+
+/** A __fixtures__/*-benchmark.json: what the CSV rounds or leaves out. Dollar metrics are whole dollars. */
+export interface FrozenResult {
+  analysisStartDate: ISODate
+  loanScheduleByYear: (LoanTotals & { year: number; endingBalance: number })[]
+  loanScheduleTotal: LoanTotals
+  metrics: Partial<Record<keyof UnderwritingMetrics, number | number[]>>
+}
+
+/**
+ * The checks against a frozen JSON: the monthly loan schedule totaled by year,
+ * to the cent, and every return metric (dollars within $1, the rest within 1e-6).
+ */
+export function frozenChecks(r: UnderwritingResult, frozen: FrozenResult) {
+  it('matches the monthly loan schedule, totaled by year, to the cent', () => {
+    const a = r.assumptions
+    const H = a.acquisition.holdYears.value
+    const months = loanSchedule(r.metrics.loanAmount, a.debt.rate.type === 'fixed' ? a.debt.rate.rate.value : NaN, a.debt.amortizationYears.value * 12, a.debt.interestOnlyYears.value * 12, H * 12)
+    expect(a.acquisition.analysisStartDate).toBe(frozen.analysisStartDate)
+    expect(frozen.loanScheduleByYear).toHaveLength(H)
+    const totals = { interest: 0, principal: 0, payment: 0 }
+    for (const y of frozen.loanScheduleByYear) {
+      const slice = months.slice((y.year - 1) * 12, y.year * 12)
+      const sum = (k: 'interest' | 'principal' | 'payment') => slice.reduce((s, m) => s + m[k], 0)
+      for (const k of ['interest', 'principal', 'payment'] as const) {
+        expect(Math.abs(sum(k) - y[k]), `year ${y.year} ${k}`).toBeLessThanOrEqual(CENT)
+        totals[k] += sum(k)
+      }
+      expect(Math.abs(slice[11].endingBalance - y.endingBalance), `year ${y.year} ending balance`).toBeLessThanOrEqual(CENT)
+      expect(Math.abs(r.cashFlows[y.year - 1].debtService - y.payment), `year ${y.year} debt service`).toBeLessThanOrEqual(CENT)
+    }
+    for (const k of ['interest', 'principal', 'payment'] as const) {
+      expect(Math.abs(totals[k] - frozen.loanScheduleTotal[k]), `total ${k}`).toBeLessThanOrEqual(CENT)
+    }
+  })
+
+  it('matches every return metric', () => {
+    const dollars = new Set(['purchasePrice', 'totalCost', 'loanAmount', 'equityRequired', 'npv', 'exitNOIRaw', 'exitNOI', 'exitValue', 'sellingCosts', 'netSaleProceeds', 'loanPayoff'])
+    for (const [key, expected] of Object.entries(frozen.metrics)) {
+      const actual = r.metrics[key as keyof UnderwritingMetrics]
+      const tolerance = dollars.has(key) ? DOLLARS : RATIO
+      if (Array.isArray(expected)) {
+        expect(actual, key).toHaveLength(expected.length)
+        expected.forEach((x, i) => expect(Math.abs((actual as number[])[i] - x), `${key} year ${i + 1}`).toBeLessThanOrEqual(tolerance))
+      } else {
+        expect(Math.abs((actual as number) - expected), key).toBeLessThanOrEqual(tolerance)
+      }
+    }
   })
 }

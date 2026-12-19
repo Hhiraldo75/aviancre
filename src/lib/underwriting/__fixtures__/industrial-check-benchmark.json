@@ -1,0 +1,128 @@
+{
+  "_comment": "Frozen engine output for Industrial Check Flex (fictional, industrial-check-rent-roll.csv), base scenario, as of 2026-10-04, matched by the independent Excel model (docs/validation/Industrial-Check-Excel-Check.xlsx) on Dec 19, 2026. loanScheduleByYear: sums of the monthly loan schedule (full precision). metrics: UnderwritingMetrics fields; dollar amounts are whole dollars, rates, multiples and years full precision. Update only on purpose (see docs/UNDERWRITING.md).",
+  "analysisStartDate": "2026-11-01",
+  "loanScheduleByYear": [
+    {
+      "year": 1,
+      "interest": 222637.36169591208,
+      "principal": 0,
+      "payment": 222637.36169591208,
+      "endingBalance": 3373293.3590289718
+    },
+    {
+      "year": 2,
+      "interest": 222637.36169591208,
+      "principal": 0,
+      "payment": 222637.36169591208,
+      "endingBalance": 3373293.3590289718
+    },
+    {
+      "year": 3,
+      "interest": 221531.57786316078,
+      "principal": 36994.44808018109,
+      "payment": 258526.02594334193,
+      "endingBalance": 3336298.91094879
+    },
+    {
+      "year": 4,
+      "interest": 219014.71387972496,
+      "principal": 39511.31206361692,
+      "payment": 258526.02594334193,
+      "endingBalance": 3296787.598885173
+    },
+    {
+      "year": 5,
+      "interest": 216326.61868080008,
+      "principal": 42199.407262541805,
+      "payment": 258526.02594334193,
+      "endingBalance": 3254588.1916226307
+    },
+    {
+      "year": 6,
+      "interest": 213455.6427973045,
+      "principal": 45070.38314603742,
+      "payment": 258526.02594334193,
+      "endingBalance": 3209517.8084765933
+    },
+    {
+      "year": 7,
+      "interest": 210389.34420530888,
+      "principal": 48136.68173803303,
+      "payment": 258526.02594334193,
+      "endingBalance": 3161381.1267385604
+    },
+    {
+      "year": 8,
+      "interest": 207114.43440570915,
+      "principal": 51411.59153763275,
+      "payment": 258526.02594334193,
+      "endingBalance": 3109969.535200927
+    },
+    {
+      "year": 9,
+      "interest": 203616.72083550715,
+      "principal": 54909.30510783476,
+      "payment": 258526.02594334193,
+      "endingBalance": 3055060.2300930913
+    },
+    {
+      "year": 10,
+      "interest": 199881.04536112602,
+      "principal": 58644.98058221586,
+      "payment": 258526.02594334193,
+      "endingBalance": 2996415.249510876
+    }
+  ],
+  "loanScheduleTotal": {
+    "interest": 2136604.8214204656,
+    "principal": 376878.10951809364,
+    "payment": 2513482.9309385596
+  },
+  "metrics": {
+    "purchasePrice": 5622156,
+    "totalCost": 5706488,
+    "loanAmount": 3373293,
+    "equityRequired": 2366928,
+    "goingInCapRate": 0.0795,
+    "unleveredIRR": 0.10350457328153766,
+    "leveredIRR": 0.1415305038101135,
+    "unleveredEquityMultiple": 2.197366408136206,
+    "equityMultiple": 2.9698191811958967,
+    "npv": 1021692,
+    "averageCashOnCash": 0.10053386501229325,
+    "cashOnCashByYear": [
+      0.057643481377549974,
+      0.08624294576928636,
+      0.07001549819938528,
+      0.10749870293312136,
+      0.11285931230819789,
+      0.06811543469621968,
+      0.10348466026876767,
+      0.10477338957991636,
+      0.14202823626490696,
+      0.15267698872558094
+    ],
+    "exitNOIRaw": 627593,
+    "exitNOI": 639784,
+    "exitValue": 7802243,
+    "sellingCosts": 156045,
+    "netSaleProceeds": 7646198,
+    "loanPayoff": 2996415,
+    "loanConstant": 0.07663905816295816,
+    "debtYield": 0.1325,
+    "minimumDSCR": 1.9031060873998293,
+    "dscrByYear": [
+      2.0075757575757582,
+      2.174187893060973,
+      1.9031060873998293,
+      2.019013988898039,
+      2.068092892027488,
+      2.054011959013924,
+      2.1830450834013377,
+      2.238721816567422,
+      2.335148126441234,
+      2.432642469695715
+    ],
+    "walt": 5.795255252928338
+  }
+}

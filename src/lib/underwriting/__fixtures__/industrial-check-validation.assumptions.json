@@ -5,6 +5,7 @@
   "name": "Validation",
   "savedAt": "2026-12-19",
   "changes": {
+    "acquisition.purchasePrice": 5622155.59838162,
     "acquisition.marketCapRate": 0.0795,
     "acquisition.closingCostsPct": 0.015,
     "acquisition.initialCapex": 0,
