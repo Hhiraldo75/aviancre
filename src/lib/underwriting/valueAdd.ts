@@ -62,7 +62,7 @@ export function asIsAssumptions(a: UnderwritingAssumptions): UnderwritingAssumpt
   const hit = asIsCache.get(a)
   if (hit) return hit
   const off = structuredClone(a)
-  off.valueAdd!.enabled = false
+  ;(off.valueAdd ?? off.repositioning)!.enabled = false
   asIsCache.set(a, off)
   return off
 }
@@ -94,10 +94,28 @@ export function valueAddComparison(property: Property, asOf: ISODate, a: Underwr
   return cmp
 }
 
-const text = (display: string): ValueAddCell => ({ value: null, display })
+export const text = (display: string): ValueAddCell => ({ value: null, display })
 const none = text('—')
 
-function cellOf(kind: ValueAddRow['kind'], x: number | null): ValueAddCell {
+/** Builds comparison rows from the two runs: one for figures both cases have, one for the plan's own. */
+export function rowBuilder(asIs: UnderwritingResult, valueAdd: UnderwritingResult) {
+  const both = (key: string, label: string, kind: 'usd' | 'pct' | 'multiple', get: (r: UnderwritingResult) => number | null): ValueAddRow => {
+    const [p, q] = [get(asIs), get(valueAdd)]
+    const row: ValueAddRow = { key, label, kind, asIs: cellOf(kind, p), valueAdd: cellOf(kind, q) }
+    if (p === null || q === null) return { ...row, change: none }
+    return { ...row, change: { value: q - p, display: changeText(kind, q, p).display } }
+  }
+  const planOnly = (key: string, label: string, kind: ValueAddRow['kind'], cell: ValueAddCell, asIsCell: ValueAddCell = none): ValueAddRow => ({
+    key,
+    label,
+    kind,
+    asIs: asIsCell,
+    valueAdd: cell,
+  })
+  return { both, planOnly }
+}
+
+export function cellOf(kind: ValueAddRow['kind'], x: number | null): ValueAddCell {
   if (x === null) return none
   if (kind === 'usd') return { value: x, display: fmt.money(x) }
   if (kind === 'pct') return { value: x, display: fmt.pct(x, 2) }
@@ -117,19 +135,7 @@ function compare(property: Property, asOf: ISODate, a: UnderwritingAssumptions):
   const valueCreated = uplift - plan.spent
   const finish = finishText(plan)
 
-  const both = (key: string, label: string, kind: 'usd' | 'pct' | 'multiple', get: (r: UnderwritingResult) => number | null): ValueAddRow => {
-    const [p, q] = [get(x), get(v)]
-    const row: ValueAddRow = { key, label, kind, asIs: cellOf(kind, p), valueAdd: cellOf(kind, q) }
-    if (p === null || q === null) return { ...row, change: none }
-    return { ...row, change: { value: q - p, display: changeText(kind, q, p).display } }
-  }
-  const planOnly = (key: string, label: string, kind: ValueAddRow['kind'], cell: ValueAddCell, asIs: ValueAddCell = none): ValueAddRow => ({
-    key,
-    label,
-    kind,
-    asIs,
-    valueAdd: cell,
-  })
+  const { both, planOnly } = rowBuilder(x, v)
   const zero = cellOf('usd', 0)
 
   const rows: ValueAddRow[] = [

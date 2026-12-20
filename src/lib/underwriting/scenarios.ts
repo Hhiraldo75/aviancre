@@ -12,7 +12,6 @@ import {
   valueAddFields,
   type AssumptionEdits,
   type AssumptionField,
-  type AssumptionGroupTitle,
 } from './edits'
 import type { AssumptionEdit } from './fullView'
 import { maxBid, type MaxBid } from './maxBid'
@@ -58,6 +57,10 @@ export const LEVERS: readonly Lever[] = [
   // The value-add plan's levers apply only while the plan is on.
   { key: 'valueAdd.premiumMonthly', label: 'Rent premium', kind: 'relative', preset: { downside: -0.25, upside: 0 }, limit: 100 },
   { key: 'valueAdd.costPerUnit', label: 'Renovation cost', kind: 'relative', preset: { downside: 0.15, upside: 0 }, limit: 100 },
+  { key: 'repositioning.premium', label: 'Rent premium', kind: 'relative', preset: { downside: -0.25, upside: 0 }, limit: 100 },
+  { key: 'repositioning.budget', label: 'Renovation cost', kind: 'relative', preset: { downside: 0.15, upside: 0 }, limit: 100 },
+  // A longer program completes later, so this is the delay.
+  { key: 'repositioning.durationMonths', label: 'Completion delay', kind: 'months', preset: { downside: 6, upside: 0 }, limit: 36 },
 ]
 
 /** Upside takes general vacancy no lower than this, and never raises a Base that is already below it. */
@@ -85,15 +88,16 @@ export function applicableLevers(a: UnderwritingAssumptions): Lever[] {
   return LEVERS.filter((l) => fields.has(l.key))
 }
 
-function leverField(l: Lever, scenario: StressScenario, group: AssumptionGroupTitle): AssumptionField {
+function leverField(l: Lever, scenario: StressScenario, target: AssumptionField): AssumptionField {
   return {
     key: presetKey(scenario, l.key),
     label: `${SCENARIO_LABELS[scenario]} ${l.label.toLowerCase()}`,
-    group,
+    group: target.group,
     scale: SCALE[l.kind],
     suffix: SUFFIX[l.kind],
     min: -l.limit,
     max: l.limit,
+    ...(target.integer ? { integer: true } : {}),
     format: (x) => deltaText(l.kind, x),
   }
 }
@@ -105,7 +109,7 @@ function leverField(l: Lever, scenario: StressScenario, group: AssumptionGroupTi
  */
 export function scenarioFields(a: UnderwritingAssumptions): AssumptionField[] {
   const fields = new Map([...editableFields(a), ...valueAddFields(a)].map((f) => [f.key, f]))
-  return LEVERS.filter((l) => fields.has(l.key)).flatMap((l) => STRESS_SCENARIOS.map((s) => leverField(l, s, fields.get(l.key)!.group)))
+  return LEVERS.filter((l) => fields.has(l.key)).flatMap((l) => STRESS_SCENARIOS.map((s) => leverField(l, s, fields.get(l.key)!)))
 }
 
 /** A preset's change: the analyst's edit, or the rule-of-thumb preset (EST). */
@@ -253,7 +257,7 @@ export function presetRows(base: UnderwritingAssumptions, edits: AssumptionEdits
   return applicableLevers(base).map((l) => {
     const f = fields.get(l.key)!
     const input = (s: StressScenario): PresetInput => {
-      const field = leverField(l, s, f.group)
+      const field = leverField(l, s, f)
       const delta = presetDelta(s, l, edits)
       return {
         src: delta,

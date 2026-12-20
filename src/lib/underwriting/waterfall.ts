@@ -1,4 +1,4 @@
-import type { ISODate, OperatingAssumptions, Property, UnderwritingAssumptions, ValueAddPlan } from '../../types'
+import type { ISODate, OperatingAssumptions, Property, RepositioningPlan, UnderwritingAssumptions, ValueAddPlan } from '../../types'
 import { commercialMonths, type AboveMarketOption } from './commercial'
 import { multifamilyYears } from './multifamily'
 
@@ -20,7 +20,7 @@ export interface OperatingInputs {
   tenantImprovements: number
   leasingCommissions: number
   capitalReserves: number
-  /** Value-add plan on only: renovation downtime, already in absorptionTurnoverVacancy; it comes on top of the general vacancy floor. */
+  /** Value-add plan on only: renovation downtime (commercial: held vacant suites), already in absorptionTurnoverVacancy; it comes on top of the general vacancy floor. */
   renovationDowntime?: number
   /** Value-add plan on only: renovation cost (below NOI), the same amount drawn from the reserve, and renovations started. */
   renovationCapex?: number
@@ -92,6 +92,8 @@ export interface OperatingResult {
   aboveMarketOptions: AboveMarketOption[]
   /** Present when the value-add plan is on. */
   valueAdd?: ValueAddPlan
+  /** Present when the commercial value-add plan is on. */
+  repositioning?: RepositioningPlan
 }
 
 /** Property-level cash flows before debt for every year of the hold plus the forward year. */
@@ -104,7 +106,7 @@ export function operatingCashFlows(property: Property, a: UnderwritingAssumption
     return { years, expiringSFByYear: zeros(), inPlaceExpiringSFByYear: zeros(), aboveMarketOptions: [], ...(mf.valueAdd ? { valueAdd: mf.valueAdd } : {}) }
   }
 
-  const { months, expiringSFByYear, inPlaceExpiringSFByYear, aboveMarketOptions } = commercialMonths(property, a, asOf)
+  const { months, expiringSFByYear, inPlaceExpiringSFByYear, aboveMarketOptions, repositioning } = commercialMonths(property, a, asOf)
   const rsf = property.physical.rentableSF.value
   const reserves = a.operating.capitalReservesPerYear.value * rsf
   const otherIncomeYear1 = a.operating.otherIncomeYear1?.value ?? 0
@@ -112,6 +114,8 @@ export function operatingCashFlows(property: Property, a: UnderwritingAssumption
   const years = Array.from({ length: holdYears + 1 }, (_, i) => {
     const slice = months.slice(i * 12, i * 12 + 12)
     const sum = (k: keyof (typeof months)[number]) => slice.reduce((s, r) => s + r[k], 0)
+    const yearOf = (xs: number[]) => xs.slice(i * 12, i * 12 + 12).reduce((s, x) => s + x, 0)
+    const spend = repositioning ? yearOf(repositioning.spend) : 0
     const inputs: OperatingInputs = {
       occupancy: rsf ? sum('occupiedSF') / 12 / rsf : 0,
       grossPotentialRent: sum('grossPotentialRent'),
@@ -124,8 +128,9 @@ export function operatingCashFlows(property: Property, a: UnderwritingAssumption
       tenantImprovements: sum('tenantImprovements'),
       leasingCommissions: sum('leasingCommissions'),
       capitalReserves: reserves,
+      ...(repositioning ? { renovationDowntime: yearOf(repositioning.held), renovationCapex: spend, renovationReserveDraw: spend } : {}),
     }
     return applyWaterfall(i + 1, inputs, a.operating)
   })
-  return { years, expiringSFByYear, inPlaceExpiringSFByYear, aboveMarketOptions }
+  return { years, expiringSFByYear, inPlaceExpiringSFByYear, aboveMarketOptions, ...(repositioning ? { repositioning: repositioning.plan } : {}) }
 }

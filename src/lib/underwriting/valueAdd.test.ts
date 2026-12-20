@@ -333,12 +333,14 @@ describe('value-add plan on Fernhill', () => {
     expect(parseInput(f, '121')).toHaveProperty('error')
   })
 
-  it('is offered only for unit rent rolls', () => {
-    for (const id of ['sample-jewelry-lofts', 'sample-atwells-retail-row']) {
-      const p = byId(id)
-      expect(defaultsFor(p, AS_OF).valueAdd).toBeUndefined()
-      const set = assumptionSetFile(id, { name: 'X', savedAt: '2026-10-25', edits: { [VALUE_ADD_KEY]: 1 } })
-      expect(parseAssumptionSetFile(set, p, AS_OF).errors).toEqual([`Unknown assumption "${VALUE_ADD_KEY}" for this property.`])
-    }
+  it('is offered only for unit rent rolls; commercial buildings get their own plan', () => {
+    const errors = (id: string, edits: Record<string, number>) =>
+      parseAssumptionSetFile(assumptionSetFile(id, { name: 'X', savedAt: '2026-10-25', edits }), byId(id), AS_OF).errors
+    expect(defaultsFor(byId('sample-jewelry-lofts'), AS_OF).valueAdd).toBeUndefined()
+    expect(defaultsFor(byId('sample-jewelry-lofts'), AS_OF).repositioning).toBeUndefined()
+    expect(errors('sample-jewelry-lofts', { [VALUE_ADD_KEY]: 1 })).toEqual([`Unknown assumption "${VALUE_ADD_KEY}" for this property.`])
+    expect(defaultsFor(byId('sample-atwells-retail-row'), AS_OF).valueAdd).toBeUndefined()
+    expect(errors('sample-atwells-retail-row', { 'valueAdd.unitCount': 3 })).toEqual(['Unknown assumption "valueAdd.unitCount" for this property.'])
+    expect(defaultsFor(FERNHILL, AS_OF).repositioning).toBeUndefined()
   })
 })

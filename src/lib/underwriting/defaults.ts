@@ -1,9 +1,20 @@
-import type { BenchmarkType, ExpenseLine, ISODate, LeasingTerms, MarketLeasingAssumptions, Property, Sourced, UnderwritingAssumptions } from '../../types'
+import type {
+  BenchmarkType,
+  ExpenseLine,
+  ISODate,
+  LeasingTerms,
+  MarketLeasingAssumptions,
+  Property,
+  RepositioningAssumptions,
+  Sourced,
+  UnderwritingAssumptions,
+} from '../../types'
 import { DEBT_AS_OF, DEBT_QUOTES, DEBT_RATE, LOAN_SPREAD_BPS, LOAN_TERMS, SPREAD_SOURCE, TREASURY_10Y, TREASURY_SOURCE } from '../../data/debtMarket'
 import { fmt } from '../format'
 import { benchmarkOpex, opexSize } from '../propertyTaxes'
 import { estimate, fromImport } from '../sourced'
 import { periodLabel, t12ExpenseLines, t12OtherIncomeYear1, withoutT12 } from '../t12'
+import { planSpaces } from './repositioning'
 import { analysisStartFor } from './timeline'
 import { operatingCashFlows } from './waterfall'
 
@@ -105,6 +116,24 @@ export const VALUE_ADD_DEFAULTS = {
   costPerUnit: 12_500,
   premiumMonthly: 175,
   downtimeMonths: 1,
+} as const
+
+/**
+ * Commercial value-add plan; off by default. The budget and premium differ by
+ * type (industrial lightest) and no survey backs them: see docs/UNDERWRITING.md.
+ */
+export const REPOSITIONING_DEFAULTS: Record<CommercialType, { budgetPerSF: number; premiumPct: number; premiumStep: number; scope: string }> = {
+  office: { budgetPerSF: 25, premiumPct: 0.19, premiumStep: 0.25, scope: 'lobby, common areas, systems and suite upgrades' },
+  retail: { budgetPerSF: 15, premiumPct: 0.1, premiumStep: 0.25, scope: 'façade, signage, lighting and common areas; tenants fit out their own stores' },
+  industrial: { budgetPerSF: 5, premiumPct: 0.08, premiumStep: 0.05, scope: 'lighting, dock doors, paint and an office refresh' },
+}
+export const REPOSITIONING_PLAN_DEFAULTS = {
+  startMonth: 4,
+  durationMonths: 9,
+  renewalShare: 1,
+  leaseUpAfterCompletion: 6,
+  /** Included by default: vacant suites and leases ending within this many months. */
+  rollWithinMonths: 24,
 } as const
 
 export const BUSINESS_PLAN = 'Placeholder – replace with the renovation business plan'
@@ -235,6 +264,7 @@ export function defaultAssumptions(property: Property, asOf: ISODate): Underwrit
         }
       : undefined,
     ...(property.rentRoll.kind === 'multifamily' && property.rentRoll.units ? { valueAdd: valueAddDefaults(property.rentRoll.units.length) } : {}),
+    ...(isMF ? {} : { repositioning: repositioningDefaults(property, asOf, start, commercialType) }),
     debt: {
       enabled: true,
       ltv: lender(LOAN_TERMS.ltv),
@@ -275,6 +305,35 @@ function valueAddDefaults(units: number): UnderwritingAssumptions['valueAdd'] {
     costPerUnit: estimate(v.costPerUnit, 'Placeholder – replace with contractor bids', { notes: 'Fixed budget per unit; does not grow' }),
     premiumMonthly: estimate(v.premiumMonthly, 'Placeholder – replace with renovated rent comps', { notes: 'Year-1 dollars, grown with market rent' }),
     downtimeMonths: rot(v.downtimeMonths),
+  }
+}
+
+function repositioningDefaults(property: Property, asOf: ISODate, start: ISODate, type: CommercialType): RepositioningAssumptions {
+  const d = REPOSITIONING_DEFAULTS[type]
+  const s = REPOSITIONING_PLAN_DEFAULTS
+  const plan = (value: number, notes?: string) => estimate(value, BUSINESS_PLAN, notes ? { notes } : {})
+  const spaces = planSpaces(property, asOf, start)
+  // Rounded to the step, then to the cent, so 15 × 0.05 is 0.75 exactly.
+  const premium = Math.round(Math.round((d.premiumPct * property.market.marketRent.value) / d.premiumStep) * d.premiumStep * 100) / 100
+  return {
+    enabled: false,
+    spaces: spaces.map(({ endMonth: _end, ...x }) => x),
+    budgetBasis: plan(0),
+    budget: estimate(d.budgetPerSF, 'Placeholder – replace with contractor bids', { notes: `Scope: ${d.scope}. Fixed budget; does not grow` }),
+    startMonth: plan(s.startMonth),
+    durationMonths: plan(s.durationMonths),
+    premiumBasis: plan(0),
+    premium: estimate(premium, 'Placeholder – replace with renovated rent comps', {
+      notes: `${fmt.pctShort(d.premiumPct)} of market rent, to the nearest $${d.premiumStep.toFixed(2)}. Year-1 dollars, grown with market rent`,
+    }),
+    renewalShare: plan(s.renewalShare, 'Renewals go to market rent, and building-wide work raises market for every suite. Lower it if the budget only improves suite interiors'),
+    holdVacant: plan(1),
+    leaseUpAfterCompletion: plan(s.leaseUpAfterCompletion, 'Or the suite’s own lease-up month, if later'),
+    tiChangePerSF: plan(0, 'Negative if the budget already builds the suites out'),
+    downtimeChangeMonths: plan(0, 'Negative if renovated space leases faster'),
+    suites: Object.fromEntries(
+      spaces.map((x) => [x.key, plan(x.endMonth <= s.rollWithinMonths ? 1 : 0, `By default, vacant suites and leases ending in the first ${s.rollWithinMonths} months`)]),
+    ),
   }
 }
 

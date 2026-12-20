@@ -1,6 +1,7 @@
-import type { ISODate, Lease, Property, Recovery, UnderwritingAssumptions } from '../../types'
+import type { ISODate, Lease, Property, Recovery, RepositioningPlan, SuiteLease, UnderwritingAssumptions } from '../../types'
 import { activeLeases, currentRentPerSF, vacantSpaces } from '../metrics'
 import { monthlyRecovery } from './recoveries'
+import { activePlan, monthlySpend, planResult, planSpaces, planTerms } from './repositioning'
 import { blendTerms, marketRentInYear, overlap, termsOf } from './rollover'
 import { analysisYear, calendarYear, monthAfter, monthStart } from './timeline'
 
@@ -39,6 +40,14 @@ export interface CommercialMonths {
   inPlaceExpiringSFByYear: number[]
   /** Fixed renewal options above market at expiration, within the modeled horizon. */
   aboveMarketOptions: AboveMarketOption[]
+  /** Value-add plan on only (convention 20): its monthly lines, and what it did. */
+  repositioning?: {
+    /** Rent lost in the months vacant suites are held past their own lease-up; part of absorption & turnover vacancy. */
+    held: number[]
+    /** Budget spent, by hold month. */
+    spend: number[]
+    plan: RepositioningPlan
+  }
 }
 
 const emptyRow = (): MonthRow => ({
@@ -78,6 +87,15 @@ export function commercialMonths(property: Property, a: UnderwritingAssumptions,
   const renewalTerms = termsOf(leasing.renewal)
   const escalation = leasing.newLeaseEscalationPct.value
 
+  // The value-add plan (convention 20); every use below is skipped while it is off.
+  const va = activePlan(a)
+  const terms = va && planTerms(va, leasing, holdYears)
+  const keys = va ? planSpaces(property, asOf, start).map((x) => x.key) : []
+  const held = Array.from({ length: va ? N : 0 }, () => 0)
+  const suiteLeases: SuiteLease[] = []
+  /** The premium grown to an analysis year. */
+  const premiumInYear = (year: number) => terms!.premium * Math.pow(1 + leasing.marketRentGrowth.value, year - 1)
+
   const recoverableYear1 = operating.expenses.filter((e) => e.recoverable).reduce((s, e) => s + e.annualAmount.value, 0)
   const totalYear1 = operating.expenses.reduce((s, e) => s + e.annualAmount.value, 0)
   const growthFactor = (m: number) => Math.pow(1 + growth, analysisYear(m) - 1)
@@ -112,9 +130,11 @@ export function commercialMonths(property: Property, a: UnderwritingAssumptions,
   /**
    * Speculative leases from continuous month `s` until the grid ends.
    * The first lease may use lease-up terms (vacant suite) or the expiring
-   * tenant's renewal option.
+   * tenant's renewal option. `space` is its place in rent-roll order.
    */
   const rollChain = (
+    space: number,
+    suite: string,
     sf: number,
     s: number,
     recovery: Recovery,
@@ -125,26 +145,58 @@ export function commercialMonths(property: Property, a: UnderwritingAssumptions,
       renewalRentPerSF?: number
       /** Escalation of the renewal leg for the LC calculation; defaults to the new-lease rate. */
       renewalEscalationPct?: number
+      /** A vacant suite's own lease-up time, when the value-add plan sets its opening. */
+      ownLeaseUpMonths?: number
     },
   ) => {
+    const planned = terms?.includes(keys[space]) ? terms : undefined
     let next = first
+    let order = 0
     while (s < N) {
       // Blended downtime: renewals have none, new tenants have the full downtime.
-      const occStart = s + (1 - next.renewalProbability) * next.downtimeMonths
-      const marketRent = marketRentInYear(leasing, analysisYear(Math.floor(occStart)))
-      const newRent = next.rentPerSF ?? marketRent
+      let occStart = s + (1 - next.renewalProbability) * next.downtimeMonths
+      const renovated = planned?.renovatedAt(occStart) ? planned : undefined
+      if (renovated && renovated.downtimeChange !== 0 && next.ownLeaseUpMonths === undefined) {
+        occStart = Math.max(renovated.completion, s + (1 - next.renewalProbability) * Math.max(0, next.downtimeMonths + renovated.downtimeChange))
+      }
+      const year = analysisYear(Math.floor(occStart))
+      const marketRent = marketRentInYear(leasing, year)
+      const ordinaryRent = next.rentPerSF ?? marketRent
+      const newRent = renovated ? ordinaryRent + premiumInYear(year) : ordinaryRent
+      const renewalRent = next.renewalRentPerSF ?? (renovated ? ordinaryRent + renovated.renewalShare * premiumInYear(year) : newRent)
       const lease = blendTerms(
         next.renewalProbability,
         next.downtimeMonths,
-        newTerms,
+        renovated ? { ...newTerms, tiPerSF: Math.max(0, newTerms.tiPerSF + renovated.tiChange) } : newTerms,
         renewalTerms,
         newRent,
-        next.renewalRentPerSF ?? newRent,
+        renewalRent,
         escalation,
         next.renewalEscalationPct,
       )
       if (lease.termMonths < 1) break
       const occEnd = occStart + lease.termMonths
+      // Months a vacant suite is held past its own lease-up; its ordinary lease-up comes first.
+      const heldFrom = planned && next.ownLeaseUpMonths !== undefined ? Math.min(occStart, s + next.ownLeaseUpMonths) : occStart
+      if (planned) {
+        suiteLeases.push({
+          key: keys[space],
+          suite,
+          sf,
+          order: ++order,
+          from: s,
+          start: occStart,
+          end: occEnd,
+          renovated: renovated !== undefined,
+          heldMonths: occStart - heldFrom,
+          newRentPerSF: newRent,
+          renewalRentPerSF: renewalRent,
+          rentPerSF: lease.rentPerSF,
+          freeRentMonths: lease.freeRentMonths,
+          tiPerSF: lease.tiPerSF,
+          lcPerSF: lease.lcPerSF,
+        })
+      }
       const leaseRecovery = rolledRecovery(recovery, leasing, startCalYear + analysisYear(Math.floor(occStart)) - 1)
 
       const firstOccupied = Math.floor(occStart)
@@ -165,6 +217,7 @@ export function commercialMonths(property: Property, a: UnderwritingAssumptions,
         row.expenseRecoveries += occupied * recoveryFor(leaseRecovery, sf, m)
         row.potentialSF += potential * sf
         row.occupiedSF += occupied * sf
+        if (heldFrom < occStart) held[m] += overlap(m, m + 1, heldFrom, occStart) * monthlyRent
       }
       recordExpiration(Math.ceil(occEnd), sf)
       s = occEnd
@@ -172,7 +225,8 @@ export function commercialMonths(property: Property, a: UnderwritingAssumptions,
     }
   }
 
-  for (const lease of activeLeases(property, asOf, start)) {
+  const inPlace = activeLeases(property, asOf, start)
+  inPlace.forEach((lease, i) => {
     const endMonth = Math.min(N, monthAfter(start, lease.expirationDate))
     const freeEnd = firstMonthOnOrAfter(start, lease.commencementDate) + (lease.freeRentMonths ?? 0)
     for (let m = 0; m < endMonth; m++) {
@@ -185,7 +239,12 @@ export function commercialMonths(property: Property, a: UnderwritingAssumptions,
       row.occupiedSF += lease.leasedSF
     }
     recordExpiration(endMonth, lease.leasedSF, true)
-    const option = renewalOption(lease, leasing, analysisYear(endMonth))
+    // On a suite the plan includes, the option is weighed against the renovated renewal rent once the work is done.
+    const planned = terms?.includes(keys[i]) ? terms : undefined
+    const firstStart = endMonth + (1 - leasing.renewalProbability.value) * leasing.downtimeMonths.value
+    const optionYear = analysisYear(endMonth)
+    const lift = planned?.renovatedAt(firstStart) ? planned.renewalShare * premiumInYear(optionYear) : 0
+    const option = renewalOption(lease, leasing, optionYear, lift)
     if (option?.aboveMarket && endMonth < N) {
       aboveMarketOptions.push({
         tenant: lease.tenantName,
@@ -195,28 +254,38 @@ export function commercialMonths(property: Property, a: UnderwritingAssumptions,
         marketRentPerSF: option.marketRentPerSF,
       })
     }
-    rollChain(lease.leasedSF, endMonth, lease.recovery, {
+    rollChain(i, lease.suite, lease.leasedSF, endMonth, lease.recovery, {
       downtimeMonths: leasing.downtimeMonths.value,
       renewalProbability: leasing.renewalProbability.value,
       renewalRentPerSF: option?.rentPerSF,
       renewalEscalationPct: option?.escalationPct,
     })
-  }
+  })
 
   // rollChain resets a base year to the lease's start year, so startCalYear is only a placeholder here.
   const vacantRecovery: Recovery =
     leasing.vacantSpaceRecovery === 'base-year'
       ? { method: 'base-year', baseYear: startCalYear }
       : { method: leasing.vacantSpaceRecovery }
-  for (const v of vacantSpaces(property.rentRoll, asOf, start)) {
-    rollChain(v.sf, 0, vacantRecovery, {
-      downtimeMonths: v.expectedLeaseUpMonths ?? leasing.downtimeMonths.value,
+  vacantSpaces(property.rentRoll, asOf, start).forEach((v, i) => {
+    const space = inPlace.length + i
+    const leaseUp = v.expectedLeaseUpMonths ?? leasing.downtimeMonths.value
+    const planned = terms?.includes(keys[space]) ? terms : undefined
+    rollChain(space, v.suite, v.sf, 0, vacantRecovery, {
+      downtimeMonths: planned ? planned.opensAt(leaseUp) : leaseUp,
       renewalProbability: 0,
       rentPerSF: v.askingRentPerSF?.value,
+      ...(planned ? { ownLeaseUpMonths: leaseUp } : {}),
     })
-  }
+  })
 
-  return { months, expiringSFByYear, inPlaceExpiringSFByYear, aboveMarketOptions }
+  return {
+    months,
+    expiringSFByYear,
+    inPlaceExpiringSFByYear,
+    aboveMarketOptions,
+    ...(va ? { repositioning: { held, spend: monthlySpend(va, holdYears), plan: planResult(va, leasing, holdYears, suiteLeases) } } : {}),
+  }
 }
 
 /**
@@ -250,16 +319,18 @@ export interface RenewalOptionTerms {
  * Renewal terms from the expiring lease's first renewal option, if it has one.
  * A fixed option is exercised only when it's at or below market; then it is
  * flat unless the option says it escalates. Above market, the tenant renews at
- * market like any other renewal.
+ * market like any other renewal. `lift` raises market to the renovated renewal
+ * rent on a suite the value-add plan has finished (convention 20c).
  */
 export function renewalOption(
   lease: Lease,
   leasing: UnderwritingAssumptions['leasing'],
   year: number,
+  lift = 0,
 ): RenewalOptionTerms | undefined {
   const option = lease.renewalOptions?.[0]
   if (!option) return undefined
-  const market = marketRentInYear(leasing, year)
+  const market = marketRentInYear(leasing, year) + lift
   if (option.rentBasis === 'percent-of-market') {
     const rent = option.value * market
     return { rentPerSF: rent, optionRentPerSF: rent, marketRentPerSF: market, aboveMarket: false }

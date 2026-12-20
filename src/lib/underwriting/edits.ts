@@ -1,8 +1,9 @@
-import type { ISODate, Property, Sourced, T12Statement, UnderwritingAssumptions } from '../../types'
+import type { ISODate, Property, RepositioningAssumptions, Sourced, T12Statement, UnderwritingAssumptions } from '../../types'
 import { fmt } from '../format'
 import { fromImport } from '../sourced'
 import { t12ExpenseLines, t12OtherIncomeYear1 } from '../t12'
 import { ANALYST_INPUT, defaultAssumptions, estimatedPrice } from './defaults'
+import { includedSF } from './repositioning'
 
 /**
  * Analyst edits to the default assumptions. An edit is keyed by its dotted
@@ -24,13 +25,19 @@ const isBaseKey = (key: string) => !key.startsWith(SCENARIO_KEY_PREFIX)
 export type AssumptionGroupTitle = 'Acquisition' | 'Leasing' | 'Operating' | 'Value-add' | 'Debt' | 'Exit'
 
 /**
- * The value-add plan's on/off switch, stored as 1 when on. While it is off the
- * plan's inputs (and its scenario presets) may stay in the edits, inert: they
- * aren't listed as changes and the engine ignores them.
+ * The value-add plan's on/off switch, stored as 1 when on; the same key for
+ * the apartment plan (inputs under `valueAdd.`) and the commercial one (inputs
+ * under `repositioning.`). While it is off the plan's inputs (and its scenario
+ * presets) may stay in the edits, inert: they aren't listed as changes and the
+ * engine ignores them.
  */
 export const VALUE_ADD_KEY = 'valueAdd.enabled'
 export const VALUE_ADD_ON = 'Value-add plan On (default Off)'
-const VALUE_ADD_INPUT = /^(scenarios\.[a-z]+\.)?valueAdd\./
+const VALUE_ADD_INPUT = /^(scenarios\.[a-z]+\.)?(valueAdd|repositioning)\./
+/** The plan's first input, which its switch heads in lists of changes. */
+export const isFirstPlanInput = (key: string) => key === 'valueAdd.unitCount' || key === 'repositioning.budgetBasis'
+/** Whether the property's value-add plan, of either kind, is on. */
+export const valueAddOn = (a: UnderwritingAssumptions) => (a.valueAdd ?? a.repositioning)?.enabled === true
 
 export interface AssumptionField {
   key: string
@@ -48,6 +55,8 @@ export interface AssumptionField {
   integer?: boolean
   /** Also accepts a percent of this many, rounded down (e.g. "50%" of the units). */
   percentOf?: number
+  /** What 0 and 1 mean, for an input that is a choice. */
+  choices?: readonly [string, string]
   /** Formats an engine value for reading, e.g. "7.25%". */
   format: (x: number) => string
 }
@@ -126,6 +135,7 @@ export function editableFields(a: UnderwritingAssumptions): AssumptionField[] {
   usd('operating.capitalReservesPerYear', 'Capital reserves', isMF ? '/unit/yr' : '/SF/yr', { cents: !isMF })
 
   if (a.valueAdd?.enabled) fields.push(...valueAddInputs(a.valueAdd.units))
+  if (a.repositioning?.enabled) fields.push(...repositioningInputs(a.repositioning))
 
   group = 'Debt'
   pct('debt.ltv', 'Loan-to-value', 0, 90)
@@ -178,13 +188,120 @@ function valueAddInputs(units: number): AssumptionField[] {
   ]
 }
 
+const BUDGET = 'repositioning.budget'
+const PREMIUM = 'repositioning.premium'
+
+/**
+ * The commercial plan's inputs (convention 20). The budget and the premium
+ * read in the basis they were entered in: $/SF or a total, $/SF or % of market.
+ */
+function repositioningInputs(
+  va: RepositioningAssumptions,
+  basis: { budget: number; premium: number } = { budget: va.budgetBasis.value, premium: va.premiumBasis.value },
+): AssumptionField[] {
+  const group = 'Value-add'
+  const choice = (key: string, label: string, choices: readonly [string, string]): AssumptionField => ({
+    key,
+    label,
+    group,
+    scale: 1,
+    suffix: '',
+    min: 0,
+    max: 1,
+    integer: true,
+    choices,
+    format: (x) => choices[x === 1 ? 1 : 0],
+  })
+  const months = (key: string, label: string, min: number, max: number, format = (x: number) => `${x} mo`): AssumptionField => ({
+    key,
+    label,
+    group,
+    scale: 1,
+    suffix: 'mo',
+    min,
+    max,
+    integer: true,
+    format,
+  })
+  const usd = (key: string, label: string, suffix: string, format: (x: number) => string): AssumptionField => ({
+    key,
+    label,
+    group,
+    scale: 1,
+    prefix: '$',
+    suffix,
+    min: 0,
+    max: Infinity,
+    format,
+  })
+  const percent = (key: string, label: string, max: number): AssumptionField => ({ key, label, group, scale: 100, suffix: '%', min: 0, max, format: fmt.pctShort })
+  const signed = (x: number, text: string) => `${x > 0 ? '+' : x < 0 ? '−' : ''}${text}`
+  return [
+    choice('repositioning.budgetBasis', 'Budget entered as', ['$/SF of included suites', 'total $']),
+    basis.budget === 1
+      ? usd(BUDGET, 'Renovation budget', '', fmt.usd)
+      : usd(BUDGET, 'Renovation budget', '/SF', (x) => `${fmt.usdCents(x)}/SF of included suites`),
+    { ...months('repositioning.startMonth', 'Work starts', 1, 240, (x) => `month ${x}`), suffix: 'month' },
+    months('repositioning.durationMonths', 'Work duration', 1, 120),
+    choice('repositioning.premiumBasis', 'Rent premium entered as', ['$/SF/yr', '% of market rent']),
+    basis.premium === 1 ? percent(PREMIUM, 'Rent premium (Year 1)', 500) : usd(PREMIUM, 'Rent premium (Year 1)', '/SF/yr', (x) => `${fmt.usdCents(x)}/SF/yr`),
+    percent('repositioning.renewalShare', 'Renewal share of premium', 100),
+    choice('repositioning.holdVacant', 'Vacant suites', ['lease on their own schedule', 'held until the work is done']),
+    months('repositioning.leaseUpAfterCompletion', 'Held suites lease, after completion', 0, 60),
+    {
+      key: 'repositioning.tiChangePerSF',
+      label: 'New-tenant TI change, renovated space',
+      group,
+      scale: 1,
+      prefix: '$',
+      suffix: '/SF',
+      min: -500,
+      max: 500,
+      format: (x) => `${signed(x, fmt.usdCents(Math.abs(x)))}/SF`,
+    },
+    months('repositioning.downtimeChangeMonths', 'New-tenant downtime change, renovated space', -36, 36, (x) => signed(x, `${Math.abs(x)} mo`)),
+    ...va.spaces.map((x) => choice(`repositioning.suites.${x.key}`, `Suite ${x.suite} (${x.tenant ?? 'vacant'}, ${fmt.sf(x.sf)})`, ['not included', 'included'])),
+  ]
+}
+
+/** An unedited budget or premium restated in the basis `a` uses, so switching basis alone changes nothing. */
+function defaultInBasis(a: UnderwritingAssumptions, defaults: UnderwritingAssumptions, key: string): number {
+  const value = fieldValue(defaults, key).value
+  const [va, dflt] = [a.repositioning, defaults.repositioning]
+  if (!va || !dflt) return value
+  if (key === BUDGET && va.budgetBasis.value !== dflt.budgetBasis.value) return value * includedSF(va)
+  if (key === PREMIUM && va.premiumBasis.value !== dflt.premiumBasis.value) return a.leasing.marketRent.value ? value / a.leasing.marketRent.value : 0
+  return value
+}
+
+/** An assumption's default: its value in the current basis, and how it reads ("$25.00/SF of included suites" even when a total is entered). */
+export function defaultOf(a: UnderwritingAssumptions, defaults: UnderwritingAssumptions, f: AssumptionField): { value: number; text: string } {
+  const own = (f.key === BUDGET || f.key === PREMIUM) && defaults.repositioning ? repositioningInputs(defaults.repositioning).find((x) => x.key === f.key)! : f
+  return { value: defaultInBasis(a, defaults, f.key), text: own.format(fieldValue(defaults, f.key).value) }
+}
+
+/** The edits that switch the budget's or the premium's basis, with an edited amount restated so the plan doesn't change. */
+export function basisSwitch(a: UnderwritingAssumptions, key: string, to: number): AssumptionEdits {
+  const va = a.repositioning
+  const of = key === 'repositioning.budgetBasis' ? BUDGET : PREMIUM
+  if (!va || fieldValue(a, key).value === to) return {}
+  const amount = fieldValue(a, of)
+  if (!isEdited(amount)) return { [key]: to }
+  const per = of === BUDGET ? includedSF(va) : a.leasing.marketRent.value
+  // $/SF → total multiplies by SF; $/SF → % divides by market rent; and back.
+  const up = of === BUDGET ? to === 1 : to === 0
+  return { [key]: to, [of]: !per ? 0 : up ? amount.value * per : amount.value / per }
+}
+
 /**
  * Every value-add key a property accepts, on or off: the switch and the
  * inputs. Edits and assumption sets are checked against these, so the inputs
- * can be kept while the plan is off. Empty unless the property has a unit rent roll.
+ * can be kept while the plan is off. `edits` are the ones being checked: the
+ * budget and premium are read in the basis they choose. Empty for apartments
+ * without a unit rent roll.
  */
-export function valueAddFields(a: UnderwritingAssumptions): AssumptionField[] {
-  if (!a.valueAdd) return []
+export function valueAddFields(a: UnderwritingAssumptions, edits: Record<string, unknown> = {}): AssumptionField[] {
+  if (!a.valueAdd && !a.repositioning) return []
   const toggle: AssumptionField = {
     key: VALUE_ADD_KEY,
     label: 'Value-add plan',
@@ -196,7 +313,10 @@ export function valueAddFields(a: UnderwritingAssumptions): AssumptionField[] {
     integer: true,
     format: (x) => (x === 1 ? 'On' : 'Off'),
   }
-  return [toggle, ...valueAddInputs(a.valueAdd.units)]
+  if (a.valueAdd) return [toggle, ...valueAddInputs(a.valueAdd.units)]
+  const va = a.repositioning!
+  const basis = (key: 'budgetBasis' | 'premiumBasis') => Number(edits[`repositioning.${key}`] ?? va[key].value)
+  return [toggle, ...repositioningInputs(va, { budget: basis('budgetBasis'), premium: basis('premiumBasis') })]
 }
 
 /** Edits without the plan's inputs and presets while the plan is off (they change nothing then). */
@@ -273,12 +393,12 @@ export function formatInput(f: AssumptionField, value: number): string {
  */
 function applyEdits(property: Property, asOf: ISODate, defaults: UnderwritingAssumptions, edits: AssumptionEdits) {
   const a = structuredClone(defaults)
-  const fields = new Map([...editableFields(defaults), ...valueAddFields(defaults)].map((f) => [f.key, f]))
+  const fields = new Map([...editableFields(defaults), ...valueAddFields(defaults, edits)].map((f) => [f.key, f]))
   for (const [key, value] of Object.entries(edits)) {
     const f = fields.get(key)
     if (!f || validateValue(f, value)) continue
     if (key === VALUE_ADD_KEY) {
-      a.valueAdd!.enabled = value === 1
+      ;(a.valueAdd ?? a.repositioning)!.enabled = value === 1
       continue
     }
     const [parent, last] = parentOf(a, key)
@@ -288,6 +408,11 @@ function applyEdits(property: Property, asOf: ISODate, defaults: UnderwritingAss
     a.acquisition.purchasePrice = estimatedPrice(property, defaults, asOf, a.acquisition.marketCapRate)
   }
   if (property.t12) regrowT12(property.t12, a)
+  const va = a.repositioning
+  if (va) {
+    if (!isEdited(va.budget)) va.budget = { ...va.budget, value: defaultInBasis(a, defaults, BUDGET) }
+    if (!isEdited(va.premium)) va.premium = { ...va.premium, value: defaultInBasis(a, defaults, PREMIUM) }
+  }
   return a
 }
 
@@ -331,9 +456,9 @@ export function assumptionsFor(property: Property, asOf: ISODate, edits?: Assump
 export function assumptionChanges(a: UnderwritingAssumptions, defaults: UnderwritingAssumptions): string[] {
   return editableFields(a).flatMap((f) => {
     // The plan's switch heads its inputs.
-    const on = f.key === 'valueAdd.unitCount' ? [VALUE_ADD_ON] : []
+    const on = isFirstPlanInput(f.key) ? [VALUE_ADD_ON] : []
     const v = fieldValue(a, f.key)
     if (!isEdited(v)) return on
-    return [...on, `${f.label} ${f.format(v.value)} (default ${f.format(fieldValue(defaults, f.key).value)})`]
+    return [...on, `${f.label} ${f.format(v.value)} (default ${defaultOf(a, defaults, f).text})`]
   })
 }

@@ -2,6 +2,7 @@ import type {
   AnnualCashFlow,
   ISODate,
   Property,
+  RepositioningPlan,
   UnderwritingAssumptions,
   UnderwritingMetrics,
   UnderwritingResult,
@@ -41,7 +42,9 @@ export function underwrite(
 ): UnderwritingResult {
   const a = assumptions
   const H = a.acquisition.holdYears.value
-  const { years, expiringSFByYear, inPlaceExpiringSFByYear, aboveMarketOptions, valueAdd: plan } = operating
+  const { years, expiringSFByYear, inPlaceExpiringSFByYear, aboveMarketOptions, valueAdd, repositioning } = operating
+  /** Either value-add plan: both fund a reserve at closing and return what's left. */
+  const plan = valueAdd ?? repositioning
   const hold = years.slice(0, H)
   const forward = years[H]
 
@@ -153,11 +156,12 @@ export function underwrite(
   }
 
   const warnings = buildWarnings(property, metrics, cashFlows, expiringSFByYear, aboveMarketOptions)
-  if (plan && plan.renovated < plan.target) {
+  if (repositioning) warnings.push(...repositioning.warnings)
+  if (valueAdd && valueAdd.renovated < valueAdd.target) {
     warnings.push(
-      `Value-add plan: ${plan.renovated} of ${plan.target} units are renovated within the ${H}-year hold ` +
+      `Value-add plan: ${valueAdd.renovated} of ${valueAdd.target} units are renovated within the ${H}-year hold ` +
         `(pace ${a.valueAdd!.maxPerMonth.value}/month from month ${a.valueAdd!.startMonth.value}); ` +
-        `the unspent reserve (${fmt.usd(plan.unspent)}) is returned at sale.`,
+        `the unspent reserve (${fmt.usd(valueAdd.unspent)}) is returned at sale.`,
     )
   }
 
@@ -169,9 +173,10 @@ export function underwrite(
     normalizedExitYear,
     metrics,
     generatedAt: new Date().toISOString(),
-    ...(plan ? { valueAdd: plan } : {}),
+    ...(valueAdd ? { valueAdd } : {}),
+    ...(repositioning ? { repositioning } : {}),
     warnings,
-    notes: buildNotes(property, asOf, a, plan),
+    notes: buildNotes(property, asOf, a, valueAdd, repositioning),
     expirations: { inPlaceSF: inPlaceExpiringSFByYear.slice(0, H), totalSF: expiringSFByYear.slice(0, H) },
   }
 }
@@ -277,7 +282,7 @@ function buildWarnings(
   return out
 }
 
-function buildNotes(property: Property, asOf: ISODate, a: UnderwritingAssumptions, plan?: ValueAddPlan): string[] {
+function buildNotes(property: Property, asOf: ISODate, a: UnderwritingAssumptions, plan?: ValueAddPlan, program?: RepositioningPlan): string[] {
   const out: string[] = []
   if (a.acquisition.purchasePrice.source === 'estimated') {
     out.push(
@@ -297,6 +302,14 @@ function buildNotes(property: Property, asOf: ISODate, a: UnderwritingAssumption
     out.push(
       `Value-add plan on: ${plan.target} units at ${fmt.usd(a.valueAdd!.costPerUnit.value)} each. The ${fmt.usd(plan.reserve)} renovation reserve is ` +
         'funded with equity at closing (in total cost), each renovation draws its cost, and what is left is returned at sale. ' +
+        (a.acquisition.purchasePrice.source === 'estimated' ? 'The estimated price stays at the as-is figure: the plan never raises it. ' : '') +
+        'The loan is LTV × price and funds none of the plan.',
+    )
+  }
+  if (program) {
+    out.push(
+      `Value-add plan on: ${program.suites.length} of ${program.suiteCount} suites (${fmt.sf(program.includedSF)}), work complete in month ${program.completionMonth}. ` +
+        `The ${fmt.usd(program.reserve)} renovation budget is funded with equity at closing (in total cost) and drawn as it is spent; anything left is returned at sale. ` +
         (a.acquisition.purchasePrice.source === 'estimated' ? 'The estimated price stays at the as-is figure: the plan never raises it. ' : '') +
         'The loan is LTV × price and funds none of the plan.',
     )

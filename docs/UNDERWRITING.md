@@ -47,7 +47,7 @@ Value-add plan (unit rent rolls only; `VALUE_ADD_DEFAULTS`): off. Its inputs are
 
 The count, start month and pace are "Placeholder – replace with the renovation business plan".
 
-Value-add plan, office, retail and industrial (`COMMERCIAL_VALUE_ADD_DEFAULTS`; convention 20): off. Its inputs are all EST. No survey or bid is behind them; they are starting points sized so each type earns roughly 15–16% on cost at the full premium:
+Value-add plan, office, retail and industrial (`REPOSITIONING_DEFAULTS`; convention 20): off. Its inputs are all EST. No survey or bid is behind them; they are starting points, sized so the full premium earns about 14–16% on cost at Dorrance (office), Atwells (retail) and Allens Ave (industrial). The budget is flat per SF, so it earns more where market rent is higher (20–27% at the pricier offices), another reason to replace it with bids:
 
 | | Budget | Rent premium | Why |
 |---|---|---|---|

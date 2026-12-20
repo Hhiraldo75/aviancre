@@ -111,6 +111,51 @@ export interface ValueAddAssumptions {
   downtimeMonths: S
 }
 
+/** A leased or vacant suite the commercial value-add plan can include. */
+export interface PlanSuite {
+  /** From the suite's name, so it survives a lease turning into a vacancy; unique on the rent roll. */
+  key: string
+  suite: string
+  /** The in-place tenant; absent on a vacant suite. */
+  tenant?: string
+  sf: number
+}
+
+/**
+ * Value-add business plan for office, retail and industrial (convention 20):
+ * one renovation program with one completion date. Leases on the included
+ * suites that start after it are at market + a premium. Funded like the
+ * apartment plan, by a reserve paid in with equity at closing.
+ */
+export interface RepositioningAssumptions {
+  /** Off by default; the engine ignores every other field while off. */
+  enabled: boolean
+  /** Every suite on the rent roll, leases first. Not an input. */
+  spaces: PlanSuite[]
+  /** 0: the budget is $/SF of included suites; 1: a total in dollars. */
+  budgetBasis: S
+  budget: Sourced<USD>
+  /** 1-based analysis month the spending starts. */
+  startMonth: S
+  /** Months the budget is spent over; the work is complete at the end of the last one. */
+  durationMonths: S
+  /** 0: the premium is $/SF/yr in Year-1 dollars; 1: a share of Year-1 market rent. */
+  premiumBasis: S
+  premium: S
+  /** Share of the premium a renewing tenant pays. */
+  renewalShare: Sourced<Pct>
+  /** 1: included vacant suites stay off the market until the work is done; 0: they lease on their own schedule. */
+  holdVacant: S
+  /** Months from completion until held suites lease. */
+  leaseUpAfterCompletion: S
+  /** Change in new-tenant TI on renovated space, $/SF; negative when the budget already built the suite out. */
+  tiChangePerSF: Sourced<USD>
+  /** Change in new-tenant downtime on renovated space, months; can be negative. */
+  downtimeChangeMonths: S
+  /** 1 when the suite is in the plan, by `spaces` key. */
+  suites: Record<string, S>
+}
+
 /** Fixed rate, or floating off an index that can be pulled live from FRED. */
 export type InterestRate =
   | { type: 'fixed'; rate: Sourced<Pct> }
@@ -141,6 +186,8 @@ export interface UnderwritingAssumptions {
   multifamily?: MultifamilyAssumptions
   /** Present for unit rent rolls only. */
   valueAdd?: ValueAddAssumptions
+  /** The commercial value-add plan; present for office, retail, industrial and mixed-use. */
+  repositioning?: RepositioningAssumptions
   debt: DebtAssumptions
   exit: ExitAssumptions
   /** Discount rate for NPV. */
@@ -160,7 +207,7 @@ export interface AnnualCashFlow {
   lossToLease: USD
   /** Vacancy from lease rollover downtime and unleased space (and value-add renovation downtime). */
   absorptionTurnoverVacancy: USD
-  /** Value-add plan: the renovation downtime within absorption & turnover vacancy; it doesn't offset the general vacancy floor (0 when off). */
+  /** Value-add plan: the renovation downtime (commercial: months a vacant suite is held) within absorption & turnover vacancy; it doesn't offset the general vacancy floor (0 when off). */
   renovationDowntime: USD
   freeRent: USD
   expenseRecoveries: USD
@@ -282,6 +329,56 @@ export interface ValueAddPlan {
   renovations: Renovation[]
 }
 
+/** A modeled lease on an included suite. Times are months from the analysis start, as in the engine. */
+export interface SuiteLease {
+  key: string
+  suite: string
+  sf: number
+  /** 1 for the first lease after the in-place lease or vacancy. */
+  order: number
+  /** When the space was last leased (0 for a vacant suite's first lease). */
+  from: number
+  /** Blended start of the lease. */
+  start: number
+  end: number
+  /** The lease starts after completion, so it carries the premium. */
+  renovated: boolean
+  /** Months a vacant suite was held past its own lease-up. */
+  heldMonths: number
+  /** Starting rents per SF per year: new tenant, renewal, and the blend the lease pays. */
+  newRentPerSF: number
+  renewalRentPerSF: number
+  rentPerSF: number
+  freeRentMonths: number
+  tiPerSF: number
+  lcPerSF: number
+}
+
+/** What the commercial value-add plan did in this run. */
+export interface RepositioningPlan {
+  suites: PlanSuite[]
+  /** SF of the included suites. */
+  includedSF: number
+  /** Suites on the rent roll. */
+  suiteCount: number
+  /** The whole budget, funded with equity at closing. */
+  reserve: USD
+  /** Spent within the hold. */
+  spent: USD
+  unspent: USD
+  /** Year-1 premium per SF. */
+  premiumPerSF: number
+  /** Last month of work, 1-based. */
+  completionMonth: number
+  /** The work is complete within the hold. */
+  finished: boolean
+  /** Included SF with a renovated lease starting within the hold. */
+  renovatedSF: number
+  /** Every modeled lease on the included suites, in rent-roll order, then by start. */
+  leases: SuiteLease[]
+  warnings: string[]
+}
+
 export interface UnderwritingResult {
   propertyId: string
   assumptions: UnderwritingAssumptions
@@ -295,6 +392,8 @@ export interface UnderwritingResult {
   generatedAt: string
   /** Present when the value-add plan is on. */
   valueAdd?: ValueAddPlan
+  /** Present when the commercial value-add plan is on. */
+  repositioning?: RepositioningPlan
   /** Plain-language flags, e.g. "DSCR below 1.25x in year 3". */
   warnings: string[]
   /** Context that isn't a risk flag, e.g. that the price is a model estimate. */

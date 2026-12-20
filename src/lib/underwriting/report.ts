@@ -9,7 +9,7 @@ export type LineKey = Exclude<keyof AnnualCashFlow, 'year' | 'occupancy' | 'unit
  * Multifamily shows rent at market, then loss to lease on leased units. The
  * value-add lines appear only when the plan is on.
  */
-function lines(isMultifamily: boolean, valueAdd: boolean): [label: string, key: LineKey][] {
+function lines(isMultifamily: boolean, valueAdd: boolean, held = false): [label: string, key: LineKey][] {
   const rent: [label: string, key: LineKey][] = isMultifamily
     ? [
         ['Gross potential rent (at market)', 'grossPotentialRent'],
@@ -19,7 +19,7 @@ function lines(isMultifamily: boolean, valueAdd: boolean): [label: string, key: 
   return [
     ...rent,
     ['Less: absorption & turnover vacancy', 'absorptionTurnoverVacancy'],
-    ...(valueAdd ? ([['  of which renovation downtime', 'renovationDowntime']] as [string, LineKey][]) : []),
+    ...(valueAdd ? ([[held ? '  of which held for renovation' : '  of which renovation downtime', 'renovationDowntime']] as [string, LineKey][]) : []),
     ['Less: free rent', 'freeRent'],
     ['Expense recoveries', 'expenseRecoveries'],
     ['Other income', 'otherIncome'],
@@ -81,7 +81,7 @@ export function cashFlowRows(r: UnderwritingResult): ReportRow[] {
   return [
     occupancy,
     ...renovated,
-    ...lines(isMF, r.valueAdd !== undefined).map(([label, key]) => ({
+    ...lines(isMF, r.valueAdd !== undefined || r.repositioning !== undefined, r.repositioning !== undefined).map(([label, key]) => ({
       label,
       key,
       values: [
@@ -132,6 +132,7 @@ export function metricRows(r: UnderwritingResult): [label: string, value: string
     ['WALT (years)', m.walt === null ? 'n/a' : m.walt.toFixed(2)],
     ['In-place vs market rent', inPlaceVsMarket(r)],
     ...valueAddMetricRows(r),
+    ...repositioningMetricRows(r),
   ]
 }
 
@@ -146,6 +147,20 @@ function valueAddMetricRows(r: UnderwritingResult): [label: string, value: strin
     ['Renovation spend (drawn)', usd(plan.spent)],
     ['Unspent reserve returned at sale', usd(plan.unspent)],
     ['Program finishes (last re-lease)', finish],
+  ]
+}
+
+/** The commercial value-add plan's totals; none when it is off. */
+function repositioningMetricRows(r: UnderwritingResult): [label: string, value: string][] {
+  const plan = r.repositioning
+  if (!plan) return []
+  return [
+    ['Suites in the value-add plan', `${plan.suites.length} of ${plan.suiteCount}`],
+    ['SF in the value-add plan', String(plan.includedSF)],
+    ['Renovation reserve (in total cost)', usd(plan.reserve)],
+    ['Renovation spend (drawn)', usd(plan.spent)],
+    ['Unspent reserve returned at sale', usd(plan.unspent)],
+    ['Renovation complete', plan.finished ? `month ${plan.completionMonth}` : `not within the hold (month ${plan.completionMonth})`],
   ]
 }
 
@@ -174,6 +189,12 @@ export function assumptionRows(assumptions: UnderwritingAssumptions): Assumption
   if (assumptions.valueAdd && !assumptions.valueAdd.enabled) {
     const { valueAdd: _off, ...rest } = assumptions
     return assumptionRows(rest)
+  }
+  if (assumptions.repositioning) {
+    // The suite list is the rent roll, not an input; the suites' own rows say which are in.
+    const { repositioning, ...rest } = assumptions
+    if (!repositioning.enabled) return assumptionRows(rest)
+    if (repositioning.spaces.length) return assumptionRows({ ...assumptions, repositioning: { ...repositioning, spaces: [] } })
   }
   const out: AssumptionRow[] = []
   const walk = (node: unknown, path: string) => {
