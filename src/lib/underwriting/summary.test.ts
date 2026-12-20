@@ -3,6 +3,7 @@ import fernhillDoc from '../../../docs/samples/fernhill-commons-unit-rent-roll.c
 import type { Property } from '../../types'
 import { SAMPLE_PROPERTIES } from '../../data/sampleProperties'
 import { parseCSV } from '../csv'
+import { occupancy } from '../metrics'
 import { parseRentRoll } from '../rentRollImport'
 import atwellsValidation from './__fixtures__/atwells-validation.assumptions.json'
 import { defaultAssumptions, withPurchasePrice } from './defaults'
@@ -166,12 +167,27 @@ describe('underwriting summary across samples', () => {
   })
 })
 
-describe('underwriting summary when data is missing', () => {
-  it('explains a negative year-1 NOI instead of pricing below zero (Dorrance Street)', () => {
-    const s = underwritingSummary(byId('sample-weybosset-commons'), AS_OF)
+describe('Dorrance Street Offices, the value-add office', () => {
+  const offices = byId('sample-weybosset-commons')
+  if (offices.rentRoll.kind !== 'commercial') throw new Error('not commercial')
+  const { leases } = offices.rentRoll
+
+  it('is 75% leased, with only Tidewater rolling in Year 1', () => {
+    expect(occupancy(offices, AS_OF)).toBeCloseTo(0.747, 3)
+    expect(leases.filter((l) => l.expirationDate < '2027-11-01').map((l) => l.tenantName)).toEqual(['Tidewater Staffing'])
+  })
+  it('has a price, like every other sample', () => {
+    for (const p of SAMPLE_PROPERTIES) expect(underwritingSummary(p, AS_OF).status, p.id).toBe('ok')
+  })
+  it('explains a negative year-1 NOI instead of pricing below zero', () => {
+    const emptying: Property = { ...offices, rentRoll: { ...offices.rentRoll, kind: 'commercial', leases: leases.map((l) => ({ ...l, expirationDate: '2026-12-31' })), vacancies: [] } }
+    const s = underwritingSummary(emptying, AS_OF)
     expect(s.status).toBe('unavailable')
     expect(reason(s)).toMatch(/Year-1 NOI is negative/)
   })
+})
+
+describe('underwriting summary when data is missing', () => {
   it('needs rentable SF', () => {
     const p: Property = { ...ATWELLS, physical: { ...ATWELLS.physical, rentableSF: { ...ATWELLS.physical.rentableSF, value: 0 } } }
     expect(reason(underwritingSummary(p, AS_OF))).toMatch(/rentable SF/)

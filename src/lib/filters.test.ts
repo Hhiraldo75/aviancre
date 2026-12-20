@@ -116,12 +116,11 @@ describe('filterProperties: each filter alone', () => {
   })
 
   it('filters by share of SF expiring within N years', () => {
-    expect(ids(filters({ expiring: { years: 2, minShare: 0.5 } }))).toEqual(['allens-ave-flex', 'weybosset-commons'])
+    expect(ids(filters({ expiring: { years: 2, minShare: 0.5 } }))).toEqual(['allens-ave-flex'])
     expect(ids(filters({ expiring: { years: 3, minShare: 0.5 } }))).toEqual([
       'allens-ave-flex',
       'atwells-retail-row',
       'olneyville-distribution',
-      'weybosset-commons',
     ])
     // Setting only the window, with no threshold, filters nothing.
     expect(ids(filters({ expiring: { years: 5, minShare: null } }))).toHaveLength(11)
@@ -204,7 +203,7 @@ describe('filterProperties: bounds and edge cases', () => {
 
 describe('filterProperties: combined', () => {
   it('requires every active filter to match', () => {
-    const f = filters({ assetTypes: ['office'], maxOccupancy: 0.8, expiring: { years: 2, minShare: 0.25 } })
+    const f = filters({ assetTypes: ['office'], maxOccupancy: 0.8, expiring: { years: 2, minShare: 0.15 } })
     expect(ids(f)).toEqual(['westminster-tower', 'weybosset-commons'])
     expect(ids({ ...f, minSF: 300_000 })).toEqual(['westminster-tower'])
     expect(ids({ ...f, maxBidBelowPrice: true }, FACTS)).toEqual(['westminster-tower'])
@@ -357,9 +356,15 @@ describe('underwriting facts from the engine', () => {
   })
 
   it('reports no figures when the engine can’t run, and skips the max bid unless asked', () => {
-    const weybosset = byId('sample-weybosset-commons')
-    expect(runUnderwriting(weybosset, AS_OF).status).toBe('unavailable')
-    expect(underwritingFacts(weybosset, AS_OF, undefined, { irr: true, maxBid: true })).toEqual({
+    // Every lease ends in month 2, so Year-1 NOI is negative and there is no price.
+    const offices = byId('sample-weybosset-commons')
+    if (offices.rentRoll.kind !== 'commercial') throw new Error('not commercial')
+    const emptying: Property = {
+      ...offices,
+      rentRoll: { ...offices.rentRoll, leases: offices.rentRoll.leases.map((l) => ({ ...l, expirationDate: '2026-12-31' })) },
+    }
+    expect(runUnderwriting(emptying, AS_OF).status).toBe('unavailable')
+    expect(underwritingFacts(emptying, AS_OF, undefined, { irr: true, maxBid: true })).toEqual({
       leveredIRR: null,
       maxBidBelowPrice: null,
     })
