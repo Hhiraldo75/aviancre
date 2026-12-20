@@ -9,6 +9,15 @@ export function todayISO(): ISODate {
   return new Date().toISOString().slice(0, 10)
 }
 
+/**
+ * The samples' fixed analysis date, the one the Excel validation sets use, so
+ * their figures match the memos, exports, screenshots and demo video on any day.
+ */
+export const SAMPLE_AS_OF: ISODate = '2026-10-04'
+
+/** The date to analyze a property at: the samples' fixed date, or `today` for an imported deal. */
+export const asOfFor = (property: Property, today: ISODate): ISODate => (property.importedFrom ? today : SAMPLE_AS_OF)
+
 /** Whole years elapsed from `from` to `to` (floor). Used for annual escalations. */
 export function wholeYearsBetween(from: ISODate, to: ISODate): number {
   const a = new Date(from)

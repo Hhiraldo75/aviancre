@@ -50,6 +50,27 @@ const FACTS: FactsById = {
   'sample-jewelry-lofts': { leveredIRR: 0.098, maxBidBelowPrice: true },
 }
 
+describe('dates', () => {
+  it('filters, sorts and underwrites samples the same on any day', () => {
+    const later = '2027-06-15'
+    const needs = { irr: true, maxBid: false }
+    const facts = underwritingFactsById(ALL, AS_OF, {}, needs)
+    expect(underwritingFactsById(ALL, later, {}, needs)).toEqual(facts)
+    const f = filters({ minOccupancy: 0.8, expiring: { years: 2, minShare: 0.1 } })
+    const view = (today: string) => propertyView(ALL, f, 'occupancy', today, facts).matching.map((p) => p.id)
+    expect(view(AS_OF).length).toBeGreaterThan(0)
+    expect(view(later)).toEqual(view(AS_OF))
+  })
+
+  it('analyzes an imported deal at today', () => {
+    const tower = byId('sample-westminster-tower')
+    const deal = { ...tower, id: 'deal-tower', importedFrom: { fileName: 'tower.csv', importedAt: AS_OF } }
+    const f = filters({ minOccupancy: occupancy(tower, AS_OF) })
+    expect(filterProperties([tower, deal], f, AS_OF, {})).toHaveLength(2)
+    expect(filterProperties([tower, deal], f, '2027-01-15', {}).map((p) => p.id)).toEqual([tower.id])
+  })
+})
+
 describe('filterProperties: each filter alone', () => {
   it('returns every property with no filters set', () => {
     expect(ids(EMPTY_FILTERS)).toHaveLength(11)

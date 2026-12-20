@@ -98,7 +98,7 @@ and an imported rent roll never leaves the user's machine.
   so the app's defaults can follow the market without breaking the match. They also run
   after an assumption edit and reset, and after importing the same rent roll from CSV and
   from Excel.
-- **1,037 automated tests** (Vitest) across the engine, sensitivity, max bid, rent roll
+- **1,041 automated tests** (Vitest) across the engine, sensitivity, max bid, rent roll
   import and conversion, assumption sets, search, filters and the public-record clients.
 
 ## Real market data

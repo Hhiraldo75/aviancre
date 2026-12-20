@@ -2,7 +2,7 @@ import type { Property } from '../../types'
 import { fmt } from '../../lib/format'
 import { activeLeases, expiringWithin, monthsUntil, occupancy } from '../../lib/metrics'
 import { stackingPlan } from '../../lib/stacking'
-import { useAppStore } from '../../store/useAppStore'
+import { usePropertyAsOf } from '../../store/useAppStore'
 import { Card, Note, Stat } from '../ui/Card'
 import { EXPIRY_FLAG_MONTHS, LeaseRegistryTable, UnitMixTable } from '../tables/LeaseTables'
 
@@ -16,7 +16,7 @@ function expiryColor(expirationYear: number | undefined, asOfYear: number): stri
 }
 
 export default function BrokerView({ property: p }: { property: Property }) {
-  const asOf = useAppStore((s) => s.asOf)
+  const asOf = usePropertyAsOf(p)
 
   if (p.rentRoll.kind === 'multifamily') {
     return (

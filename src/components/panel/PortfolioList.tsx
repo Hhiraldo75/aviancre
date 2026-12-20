@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { SORT_KEYS, SORT_LABELS } from '../../lib/filters'
 import { fmt } from '../../lib/format'
-import { occupancy, occupancyColor } from '../../lib/metrics'
+import { asOfFor, occupancy, occupancyColor, SAMPLE_AS_OF } from '../../lib/metrics'
 import { useAppStore, usePropertyView } from '../../store/useAppStore'
 import { RENT_ROLL_EXTENSIONS } from '../../lib/rentRollFile'
 import { Stat } from '../ui/Card'
@@ -9,7 +9,7 @@ import FilterBar from './FilterBar'
 import ImportRentRollDialog from './ImportRentRollDialog'
 
 export default function PortfolioList() {
-  const asOf = useAppStore((s) => s.asOf)
+  const today = useAppStore((s) => s.asOf)
   const select = useAppStore((s) => s.select)
   const sort = useAppStore((s) => s.sort)
   const setSort = useAppStore((s) => s.setSort)
@@ -20,7 +20,7 @@ export default function PortfolioList() {
 
   const commercial = properties.filter((p) => p.rentRoll.kind === 'commercial')
   const totalRSF = commercial.reduce((s, p) => s + p.physical.rentableSF.value, 0)
-  const leasedRSF = commercial.reduce((s, p) => s + p.physical.rentableSF.value * occupancy(p, asOf), 0)
+  const leasedRSF = commercial.reduce((s, p) => s + p.physical.rentableSF.value * occupancy(p, asOfFor(p, today)), 0)
   const units = properties.reduce((s, p) => s + (p.physical.unitCount?.value ?? 0), 0)
 
   return (
@@ -60,9 +60,12 @@ export default function PortfolioList() {
       {importing && <ImportRentRollDialog file={importing} onClose={() => setImporting(null)} />}
 
       <div className="mb-2 mt-5 flex items-center justify-between gap-2">
-        <p className="text-[10px] uppercase tracking-wide text-slate-500">
-          {properties.length} of {total} properties
-        </p>
+        <div>
+          <p className="text-[10px] uppercase tracking-wide text-slate-500">
+            {properties.length} of {total} properties
+          </p>
+          <p className="text-[10px] text-slate-500">Sample data as of {fmt.date(SAMPLE_AS_OF)}</p>
+        </div>
         <label className="flex items-center gap-1 text-[11px] text-slate-400">
           Sort
           <select
@@ -90,7 +93,7 @@ export default function PortfolioList() {
 
       <ul className="-mx-2">
         {properties.map((p) => {
-          const occ = occupancy(p, asOf)
+          const occ = occupancy(p, asOfFor(p, today))
           const irr = facts[p.id]?.leveredIRR ?? null
           return (
             <li key={p.id}>

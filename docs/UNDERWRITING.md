@@ -259,7 +259,7 @@ Every number in the memo is quoted from the JSON's display strings, and the memo
 
 These are decisions made where the spec is silent. Match them when you rebuild the model in Excel.
 
-1. **Timeline.** `asOf` = the date the analysis is run. The analysis starts on the 1st of the month after `asOf`. There are 132 monthly periods: year 1 = months 1–12, and year 11 exists only for the exit NOI. A lease occupies a month if the 1st of that month falls between its commencement and expiration dates.
+1. **Timeline.** `asOf` = the date the analysis is run: today for an imported deal, and a fixed 2026-10-04 for the samples (`SAMPLE_AS_OF`, the Excel validation sets' date), so their figures don't move with the calendar. `npm run underwrite -- … --as-of` overrides both. The analysis starts on the 1st of the month after `asOf`. There are 132 monthly periods: year 1 = months 1–12, and year 11 exists only for the exit NOI. A lease occupies a month if the 1st of that month falls between its commencement and expiration dates.
    - Months are numbered 1, 2, … from the analysis start, and month n is in analysis year ⌈n / 12⌉.
    - Only the 1st of the month is tested, so a lease ending mid-month is charged for that whole month, and one starting mid-month begins the next month.
    - The model keeps full precision throughout. The only figure it rounds is a blended lease term (see 4).

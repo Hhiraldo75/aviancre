@@ -1,7 +1,7 @@
 import type { Persona, Property } from '../../types'
 import { fmt } from '../../lib/format'
 import { occupancy } from '../../lib/metrics'
-import { useAppStore, usePropertyView } from '../../store/useAppStore'
+import { useAppStore, usePropertyAsOf, usePropertyView } from '../../store/useAppStore'
 import AnalystView from '../personas/AnalystView'
 import BrokerView from '../personas/BrokerView'
 import DeveloperView from '../personas/DeveloperView'
@@ -19,7 +19,7 @@ const VIEWS: Record<Persona, (props: { property: Property }) => ReturnType<typeo
 
 /** Selected-property shell: shared header, then the active persona's cards. */
 export default function PropertyDetail({ property: p }: { property: Property }) {
-  const asOf = useAppStore((s) => s.asOf)
+  const asOf = usePropertyAsOf(p)
   const clear = useAppStore((s) => s.clearSelection)
   const removeImportedDeal = useAppStore((s) => s.removeImportedDeal)
   const persona = useAppStore((s) => s.activePersona)
@@ -45,7 +45,7 @@ export default function PropertyDetail({ property: p }: { property: Property }) 
         <Chip>Class {p.buildingClass}</Chip>
         <Chip>{fmt.label(p.location.submarket)}</Chip>
         <Chip>{fmt.pct(occupancy(p, asOf), 0)} leased</Chip>
-        {p.isSample && <Chip tone="amber">Sample data</Chip>}
+        {p.isSample && <Chip tone="amber">Sample data as of {fmt.date(asOf)}</Chip>}
         {p.importedFrom && <ImportedChip from={p.importedFrom} />}
       </div>
       {!matchIds.has(p.id) && <p className="mt-1.5 text-[11px] text-amber-300">Doesn’t match current filters</p>}

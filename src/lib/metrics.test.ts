@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { SAMPLE_PROPERTIES } from '../data/sampleProperties'
 import {
+  asOfFor,
   averageInPlaceRent,
   currentRentPerSF,
   expiringWithin,
   markToMarket,
   occupancy,
   occupancyColor,
+  SAMPLE_AS_OF,
   vacantSpaces,
   walt,
   wholeYearsBetween,
@@ -25,6 +27,17 @@ const firstLease = (id: string, tenant: string) => {
   if (!l) throw new Error(`missing ${tenant}`)
   return l
 }
+
+describe('asOfFor', () => {
+  it('holds every sample at the validation date, whatever today is', () => {
+    expect(SAMPLE_AS_OF).toBe(AS_OF)
+    for (const p of SAMPLE_PROPERTIES) expect(asOfFor(p, '2027-06-15')).toBe(AS_OF)
+  })
+  it('follows today for an imported deal', () => {
+    const deal = { ...byId('sample-atwells-retail-row'), id: 'deal-a', importedFrom: { fileName: 'a.csv', importedAt: AS_OF } }
+    expect(asOfFor(deal, '2027-06-15')).toBe('2027-06-15')
+  })
+})
 
 describe('vacantSpaces', () => {
   const atwells = byId('sample-atwells-retail-row')

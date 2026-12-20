@@ -52,7 +52,7 @@ import {
   withValidPlacement,
   type ParcelFacts,
 } from '../lib/importedDeals'
-import { todayISO } from '../lib/metrics'
+import { asOfFor, todayISO } from '../lib/metrics'
 import { isRentRollPreset, withPreset, type RentRollPreset } from '../lib/rentRollConvert'
 import { isT12Statement, withoutT12, withT12 } from '../lib/t12'
 import {
@@ -236,7 +236,7 @@ interface AppState {
   dealRecord: { id: string; lookup: ParcelLookup } | null
   placing: PlacingState | null
   placementRequest: PlacementRequest | null
-  /** Analysis date for occupancy and rent calculations. */
+  /** Today, the analysis date for imported deals. Samples have a fixed one: read a property's date with `usePropertyAsOf`. */
   asOf: ISODate
   /** Which professional lens the sidebar shows. */
   activePersona: Persona
@@ -466,7 +466,7 @@ function swapT12(s: AppState, propertyId: string, statement: T12Statement | null
 function reconcileCurrentEdits(s: AppState, old: Property, next: Property): Partial<AppState> {
   const edits = s.assumptionEdits[next.id]
   if (!edits) return {}
-  const r = reconcileExpenseEdits(next, s.asOf, edits, expenseLineLabels(defaultsFor(old, s.asOf)))
+  const r = reconcileExpenseEdits(next, asOfFor(next, s.asOf), edits, expenseLineLabels(defaultsFor(old, asOfFor(old, s.asOf))))
   if (!r.notice) return {}
   return {
     assumptionEdits: { ...s.assumptionEdits, [next.id]: r.edits },
@@ -609,7 +609,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
       const property = s.properties.find((p) => p.id === propertyId)
       // Expense edits are keyed by line position: record the lines they were made on (when not the default single line).
       const { expenseLines: _old, ...rest } = saved
-      const expenseLines = property ? recordedExpenseLines(property, s.asOf) : saved.expenseLines
+      const expenseLines = property ? recordedExpenseLines(property, asOfFor(property, s.asOf)) : saved.expenseLines
       return {
         assumptionSets: { ...s.assumptionSets, [propertyId]: [...others, { ...rest, edits: { ...saved.edits }, ...(expenseLines ? { expenseLines } : {}) }] },
         assumptionEdits: Object.keys(edits).length ? { ...otherEdits, [propertyId]: edits } : otherEdits,
@@ -623,7 +623,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
     set((s) => {
       const { [propertyId]: _removed, ...otherEdits } = s.assumptionEdits
       const property = s.properties.find((p) => p.id === propertyId)
-      const r = property ? reconcileExpenseEdits(property, s.asOf, saved.edits, saved.expenseLines, saved.name) : { edits: saved.edits, notice: null }
+      const r = property ? reconcileExpenseEdits(property, asOfFor(property, s.asOf), saved.edits, saved.expenseLines, saved.name) : { edits: saved.edits, notice: null }
       const edits = { ...r.edits }
       const { [propertyId]: _notice, ...otherNotices } = s.assumptionNotices
       return {
@@ -898,6 +898,9 @@ export const useAssumptionEdits = (propertyId: string) => useAppStore((s) => s.a
 
 export const useSelectedProperty = () =>
   useAppStore((s) => s.properties.find((p) => p.id === s.selectedId) ?? null)
+
+/** The date a property is analyzed at: fixed for samples, today for imported deals. */
+export const usePropertyAsOf = (property: Property) => useAppStore((s) => asOfFor(property, s.asOf))
 
 /**
  * The filtered, sorted properties shared by the map, the list and the detail

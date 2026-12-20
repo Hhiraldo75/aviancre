@@ -1,6 +1,6 @@
 import type { Feature, FeatureCollection, Geometry, MultiPolygon, Point, Polygon, Position } from 'geojson'
 import type { ISODate, LngLat, Property } from '../types'
-import { occupancy, occupancyColor } from './metrics'
+import { asOfFor, occupancy, occupancyColor } from './metrics'
 
 const SQFT_TO_SQM = 0.092903
 const METERS_PER_DEG_LAT = 111_320
@@ -222,17 +222,17 @@ export const isApproximatePin = (p: Property) => p.location.isApproximate && !p.
 /** Pins sharing a point are spread on a ring this wide, so each stays clickable. */
 export const PIN_SPREAD_M = 25
 
-/** `matchIds` is the filtered set; without it every building matches. */
+/** `matchIds` is the filtered set; without it every building matches. Each property is shown at its own date (`asOfFor`). */
 export function propertiesToGeoJSON(
   properties: Property[],
-  asOf: ISODate,
+  today: ISODate,
   matchIds?: Set<string>,
 ): FeatureCollection<Polygon, PropertyFeatureProps> {
   return {
     type: 'FeatureCollection',
     features: properties.filter((p) => !isApproximatePin(p)).map((p): Feature<Polygon, PropertyFeatureProps> => {
       const floors = Math.max(1, p.physical.floors.value)
-      const occ = occupancy(p, asOf)
+      const occ = occupancy(p, asOfFor(p, today))
       const matches = !matchIds || matchIds.has(p.id)
       const traced = p.physical.footprint?.value
       const heightM = p.physical.heightFt ? p.physical.heightFt.value * METERS_PER_FT : floors * METERS_PER_FLOOR
@@ -259,7 +259,7 @@ export function propertiesToGeoJSON(
 /** Deals without a known location, as pins colored by occupancy (`isApproximatePin`). */
 export function approximatePinsGeoJSON(
   properties: Property[],
-  asOf: ISODate,
+  today: ISODate,
   matchIds?: Set<string>,
 ): FeatureCollection<Point, PropertyFeatureProps> {
   const pins = properties.filter(isApproximatePin)
@@ -267,7 +267,7 @@ export function approximatePinsGeoJSON(
   return {
     type: 'FeatureCollection',
     features: pins.map((p): Feature<Point, PropertyFeatureProps> => {
-      const occ = occupancy(p, asOf)
+      const occ = occupancy(p, asOfFor(p, today))
       const matches = !matchIds || matchIds.has(p.id)
       const shared = pins.filter((x) => at(x) === at(p))
       const { lng, lat } = p.location

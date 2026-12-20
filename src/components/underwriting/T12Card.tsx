@@ -3,7 +3,7 @@ import type { Property } from '../../types'
 import { fromImport } from '../../lib/sourced'
 import { t12File } from '../../lib/t12'
 import { t12Check, type T12Check } from '../../lib/underwriting/t12Check'
-import { useAppStore, useAssumptionEdits } from '../../store/useAppStore'
+import { useAppStore, useAssumptionEdits, usePropertyAsOf } from '../../store/useAppStore'
 import { Card, Note } from '../ui/Card'
 import { downloadFile } from '../ui/download'
 import SourceBadge from '../ui/SourceBadge'
@@ -20,7 +20,7 @@ const EFFECT_TONE = (x: number | null) => (x === null || Math.round(x) === 0 ? '
  * `t12Check`'s figures only, no math.
  */
 export default function T12Card({ property: p }: { property: Property }) {
-  const asOf = useAppStore((s) => s.asOf)
+  const asOf = usePropertyAsOf(p)
   const edits = useAssumptionEdits(p.id)
   const removeT12 = useAppStore((s) => s.removeT12)
   const record = useAppStore((s) => (s.dealRecord?.id === p.id ? s.dealRecord.lookup : null))

@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef } from 'react'
 import type { Property, UnderwritingTab } from '../../types'
+import { fmt } from '../../lib/format'
 import { fullUnderwriting, toCSV } from '../../lib/underwriting'
 import { appliedSetLabel } from '../../lib/underwriting/assumptionSets'
 import { hasEdits, SCENARIO_KEY_PREFIX } from '../../lib/underwriting/edits'
 import { presetRows, SCENARIO_LABELS, scenarioChanges, SCENARIOS, withScenario } from '../../lib/underwriting/scenarios'
-import { useActiveSetName, useAppStore, useAssumptionEdits, useAssumptionSets } from '../../store/useAppStore'
+import { useActiveSetName, useAppStore, useAssumptionEdits, useAssumptionSets, usePropertyAsOf } from '../../store/useAppStore'
 import { Chip, Stat } from '../ui/Card'
 import { downloadFile } from '../ui/download'
 import ImportedChip from '../ui/ImportedChip'
@@ -24,7 +25,7 @@ const TABS: readonly UnderwritingTab[] = ['Cash flow', 'Rent roll', 'Returns', '
  * The switch shows every tab at Base, Downside or Upside; the Assumptions tab always edits Base and the presets.
  */
 export default function FullUnderwritingPanel({ property: p }: { property: Property }) {
-  const asOf = useAppStore((s) => s.asOf)
+  const asOf = usePropertyAsOf(p)
   const close = useAppStore((s) => s.closeUnderwriting)
   const setAssumption = useAppStore((s) => s.setAssumption)
   const resetAssumption = useAppStore((s) => s.resetAssumption)
@@ -85,7 +86,7 @@ export default function FullUnderwritingPanel({ property: p }: { property: Prope
                     </button>
                   ))}
                 </div>
-                {baseView.header.isSample && <Chip tone="amber">Sample data</Chip>}
+                {baseView.header.isSample && <Chip tone="amber">Sample data as of {fmt.date(asOf)}</Chip>}
                 {baseView.header.importedFrom && <ImportedChip from={baseView.header.importedFrom} />}
                 <ChangedChip changes={baseView.header.changes} />
                 {view.status === 'ok' && view.header.estimates && (

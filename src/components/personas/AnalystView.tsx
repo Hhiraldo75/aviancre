@@ -5,12 +5,12 @@ import { fmt } from '../../lib/format'
 import { benchmarkFor } from '../../lib/marketView'
 import { markToMarket } from '../../lib/metrics'
 import { quickFinancials } from '../../lib/quickFinancials'
-import { useAppStore } from '../../store/useAppStore'
+import { usePropertyAsOf } from '../../store/useAppStore'
 import { Card, Note, Stat, StatGrid } from '../ui/Card'
 import SourceBadge from '../ui/SourceBadge'
 
 export default function AnalystView({ property: p }: { property: Property }) {
-  const asOf = useAppStore((s) => s.asOf)
+  const asOf = usePropertyAsOf(p)
   const found = benchmarkFor(p.location.submarket, p.assetType)
   const trend = found ? METRO_TRENDS[found.type] : []
   const trailing = found?.benchmark.trailingRentGrowth

@@ -1,7 +1,7 @@
 import type { AssetType, ISODate, Pct, Property, SubmarketId } from '../types'
 import { SUBMARKETS } from '../data/submarkets'
 import { fmt } from './format'
-import { expiringShare, occupancy, OCCUPANCY_BUCKETS } from './metrics'
+import { asOfFor, expiringShare, occupancy, OCCUPANCY_BUCKETS } from './metrics'
 import type { AssumptionEdits } from './underwriting/edits'
 import { maxBid } from './underwriting/maxBid'
 import { runUnderwriting } from './underwriting/summary'
@@ -98,15 +98,15 @@ export function underwritingFacts(
   }
 }
 
-/** Facts for every property, or none when neither the filters nor the sort use the engine. */
+/** Facts for every property, each at its own date (`asOfFor`), or none when neither the filters nor the sort use the engine. */
 export function underwritingFactsById(
   properties: Property[],
-  asOf: ISODate,
+  today: ISODate,
   editsById: Record<string, AssumptionEdits | undefined>,
   needs: UnderwritingNeeds,
 ): FactsById {
   if (!needs.irr && !needs.maxBid) return {}
-  return Object.fromEntries(properties.map((p) => [p.id, underwritingFacts(p, asOf, editsById[p.id], needs)]))
+  return Object.fromEntries(properties.map((p) => [p.id, underwritingFacts(p, asOfFor(p, today), editsById[p.id], needs)]))
 }
 
 // ---------- matching and sorting ----------
@@ -142,15 +142,16 @@ export function matchesFilters(p: Property, f: PropertyFilters, asOf: ISODate, f
   return true
 }
 
-export function filterProperties(properties: Property[], f: PropertyFilters, asOf: ISODate, facts: FactsById): Property[] {
-  return properties.filter((p) => matchesFilters(p, f, asOf, facts[p.id]))
+/** The matching properties, each checked at its own date (`asOfFor`). */
+export function filterProperties(properties: Property[], f: PropertyFilters, today: ISODate, facts: FactsById): Property[] {
+  return properties.filter((p) => matchesFilters(p, f, asOfFor(p, today), facts[p.id]))
 }
 
 /** Name A–Z; size, occupancy and levered IRR highest first. Missing values go last; ties by name. */
-export function sortProperties(properties: Property[], key: SortKey, asOf: ISODate, facts: FactsById): Property[] {
+export function sortProperties(properties: Property[], key: SortKey, today: ISODate, facts: FactsById): Property[] {
   const value = (p: Property): number | null => {
     if (key === 'size') return p.physical.rentableSF.value
-    if (key === 'occupancy') return occupancy(p, asOf)
+    if (key === 'occupancy') return occupancy(p, asOfFor(p, today))
     if (key === 'irr') return facts[p.id]?.leveredIRR ?? null
     return null
   }
@@ -179,10 +180,10 @@ export function propertyView(
   properties: Property[],
   f: PropertyFilters,
   sort: SortKey,
-  asOf: ISODate,
+  today: ISODate,
   facts: FactsById,
 ): PropertyView {
-  const matching = sortProperties(filterProperties(properties, f, asOf, facts), sort, asOf, facts)
+  const matching = sortProperties(filterProperties(properties, f, today, facts), sort, today, facts)
   return { matching, matchIds: new Set(matching.map((p) => p.id)), total: properties.length, facts }
 }
 

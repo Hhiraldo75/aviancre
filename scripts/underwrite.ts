@@ -7,6 +7,9 @@
  *   npm run underwrite -- <property-id> [--as-of YYYY-MM-DD] [--assumptions set.json] [--price 4500000]
  *                         [--scenario base|downside|upside] [--t12 file] [--value-add] [--json]
  *
+ * Without --as-of, a sample runs at its fixed date (2026-10-04, as in the app)
+ * and an imported deal at today's.
+ *
  * --assumptions runs a set exported from Full underwriting > Assumptions;
  * --price is applied on top of it as one more change. --scenario runs the
  * Downside or Upside case of that (with the set's edited presets, if any);
@@ -29,7 +32,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, relative, resolve } from 'node:path'
 import { fmt } from '../src/lib/format'
-import { todayISO } from '../src/lib/metrics'
+import { asOfFor, todayISO } from '../src/lib/metrics'
 import { readRentRollFile } from '../src/lib/rentRollFile'
 import { parseT12File, periodLabel, withT12 } from '../src/lib/t12'
 import { readT12, statementFrom } from '../src/lib/t12Read'
@@ -76,10 +79,10 @@ try {
 } catch (err) {
   fail((err as Error).message)
 }
-const asOf = flag('as-of') ?? todayISO()
 const t12Path = flag('t12') ?? (existsSync(resolve(PRIVATE_DIR, id, 't12.json')) ? `${PRIVATE_DIR}/${id}/t12.json` : undefined)
 const t12 = t12Path === undefined ? undefined : await loadT12(t12Path, found ?? fail(`Unknown property "${id}".`))
 const property: Property = t12 ? withT12(found!, t12) : (found ?? fail(`Unknown property "${id}".`))
+const asOf = flag('as-of') ?? asOfFor(property, todayISO())
 /** Only the fictional sample T-12s in docs/samples/ may write into docs/. */
 const t12IsReal = t12Path !== undefined && relative(resolve('docs/samples'), resolve(t12Path)).startsWith('..')
 if (!/^\d{4}-\d{2}-\d{2}$/.test(asOf)) fail(`--as-of must be YYYY-MM-DD, got "${asOf}".`)
