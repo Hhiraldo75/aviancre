@@ -235,7 +235,7 @@ async function main() {
   step = 8
   await click(page.getByRole('button', { name: 'Close full underwriting' }), 600)
   await click(page.getByRole('button', { name: 'Show the welcome screen' }), 600)
-  await caption('Validated against five independent Excel models, to the cent · 1,030+ tests · code on GitHub')
+  await caption('Validated against six independent Excel models, to the cent · 1,210+ tests · code on GitHub')
   await hold(6000)
   await caption('')
   await pause(800)

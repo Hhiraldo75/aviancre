@@ -73,7 +73,7 @@ and an imported rent roll never leaves the user's machine.
 
 ## How it was validated
 
-- **Five independent Excel validations.** The engine's output was matched to the cent against
+- **Six independent Excel validations.** The engine's output was matched to the cent against
   separately built Excel models for:
   - Atwells Retail Row (retail, NNN)
   - Westminster Office Tower (office, base-year recoveries, vacant-suite lease-up)
@@ -91,15 +91,22 @@ and an imported rent roll never leaves the user's machine.
     for this check, not in the app. Built only from the written rules, inputs and rent
     roll, the model matched all 206 annual values and every return metric
     ([`docs/validation/`](docs/validation/)).
-- **Golden tests** freeze all five results and check every cash-flow line in every year
+  - Commercial VA Check (office, with the commercial value-add plan off and on: one
+    renovation program, a vacant suite held until it finishes, leases that roll before and
+    after it, a renewal option that caps the premium). Also a fictional building made for
+    its check. Built only from the written rules, inputs and rent roll, the model matched
+    all 466 annual values, all 10 lease schedule rows and every return metric
+    ([`docs/validation/`](docs/validation/)).
+- **Golden tests** freeze all six results and check every cash-flow line in every year
   within $1, plus price, loan, equity, sale proceeds, both IRRs, minimum DSCR and WALT
-  (Fernhill and the industrial test also check the loan schedule by year to the cent, and
-  every return metric; the value-add test also checks every renovation schedule row).
+  (Fernhill, the industrial and the commercial value-add tests also check the loan schedule
+  by year to the cent, and every return metric; the two value-add tests also check every
+  renovation or lease schedule row).
   They run at the assumption set each Excel model used (pinned in a validation fixture),
   so the app's defaults can follow the market without breaking the match. They also run
   after an assumption edit and reset, and after importing the same rent roll from CSV and
   from Excel.
-- **1,043 automated tests** (Vitest) across the engine, sensitivity, max bid, rent roll
+- **1,216 automated tests** (Vitest) across the engine, sensitivity, max bid, rent roll
   import and conversion, assumption sets, search, filters and the public-record clients.
 
 ## Real market data

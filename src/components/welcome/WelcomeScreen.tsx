@@ -31,8 +31,8 @@ const BADGES = [
 ]
 
 const FACTS = [
-  { big: '1,030+', small: 'automated tests on every calculation' },
-  { big: 'To the cent', small: 'matched to 5 independent Excel models' },
+  { big: '1,210+', small: 'automated tests on every calculation' },
+  { big: 'To the cent', small: 'matched to 6 independent Excel models' },
   { big: '6 sources', small: 'of free public city and state data' },
   { big: '4 lenses', small: 'Analyst, Broker, Developer, Investment' },
 ]
