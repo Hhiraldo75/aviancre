@@ -16,8 +16,8 @@ import { SUBMARKETS } from '../src/data/submarkets'
 import { dealFile } from '../src/lib/importedDeals'
 import { todayISO } from '../src/lib/metrics'
 import { isPdf } from '../src/lib/pdf/read'
-import { detectLayout, FORMAT_LABELS } from '../src/lib/rentRollConvert'
-import { readRentRollFile } from '../src/lib/rentRollFile'
+import { detectLayout, FORMAT_LABELS, pickSheet } from '../src/lib/rentRollConvert'
+import { readRentRollSheets } from '../src/lib/rentRollFile'
 import { BUILDING_CLASSES, IMPORT_ASSET_TYPES, parseRentRoll, type DealDetails, type ImportIssue } from '../src/lib/rentRollImport'
 import type { ApartmentUnit, AssetType, BuildingClass, SubmarketId } from '../src/types'
 import { dealPath } from './deals'
@@ -66,7 +66,10 @@ if (submarket !== undefined) {
 
 const fileName = basename(file)
 if (isPdf(fileName)) fail(`${file} is a PDF. Convert its rent roll pages first: npm run convert -- ${file}`)
-const grid = await readRentRollFile(fileName, new Uint8Array(readFileSync(file))).catch((err: Error) => fail(err.message))
+const sheets = await readRentRollSheets(fileName, new Uint8Array(readFileSync(file))).catch((err: Error) => fail(err.message))
+const sheet = sheets[pickSheet(sheets)]
+if (sheets.length > 1) console.log(`Sheet "${sheet.name}"`)
+const grid = sheet.grid
 const layout = detectLayout(grid)
 if (layout === 'yardi-lease-charges' || layout === 'generic' || layout === 'commercial') {
   fail(`${file} is a ${FORMAT_LABELS[layout]}, not the AVIANCRE format. Convert it first: npm run convert -- ${file}`)

@@ -67,6 +67,8 @@ export interface CommercialOptions {
   mapping?: Partial<Record<CommercialField, number | null>>
   rentUnit?: RentUnit
   rentBasis?: RentBasis
+  /** The first day of month 1, when the file gives starts and ends as month numbers of an analysis. */
+  monthOne?: ISODate
   /** The date of current rents when the file gives no as-of date. */
   today?: ISODate
   /** One value for every lease whose file cell is blank or unreadable. */
@@ -135,6 +137,8 @@ export interface CommercialConversion {
   rentBasisProvenance: Provenance | null
   /** The choice changes a rent: some lease has escalated since it started. */
   rentBasisMatters: boolean
+  /** Starts and ends are month numbers of an analysis, not dates: `monthOne` says when it begins. */
+  monthNumbers: boolean
   leases: CommercialLease[]
   vacancies: CommercialVacancy[]
   totals: CommercialTotal[]
@@ -152,22 +156,22 @@ const FIELDS: { key: CommercialField; label: string; required?: boolean; match: 
   { key: 'tenant', label: 'Tenant', required: true, match: /^(tenant|tenant name|lessee|occupant|company|name|tenant trade name|dba)$/ },
   { key: 'suite', label: 'Suite', match: /^(suite|suite no|suite number|unit|unit no|unit number|space|ste|bay|floor suite|suite unit|unit suite|suite floor|floor)$/ },
   { key: 'sf', label: 'SF', required: true, match: /^((leased|rentable|tenant|unit|suite|lease|occupied|total|building)? ?(sf|sq ft|sqft|rsf|square feet|square footage|area|size|gla|nra|gla sf|rsf sf))$/ },
-  { key: 'start', label: 'Start', required: true, match: /^((lease|term|lease term|rent)? ?(start|from|begin|beginning|commencement|commence|commenced)( date)?|lcd|lease dates? (start|from))$/ },
-  { key: 'end', label: 'End', required: true, match: /^((lease|term|lease term)? ?(end|to|thru|through|expiration|expires|expiry|exp|termination)( date)?|lxd|led|lease dates? (end|to|expiration))$/ },
+  { key: 'start', label: 'Start', required: true, match: /^((lease|term|lease term|rent|month)? ?(start|from|begin|beginning|commencement|commence|commenced)( date)?|lcd|lease dates? (start|from))$/ },
+  { key: 'end', label: 'End', required: true, match: /^((lease|term|lease term|month)? ?(end|to|thru|through|expiration|expire|expires|expiry|exp|termination)( date)?|lxd|led|lease dates? (end|to|expiration))$/ },
   { key: 'baseYearAmount', label: 'Base-year expenses ($/yr)', match: /^base year (expense|expenses|amount|expense amount)$/ },
   { key: 'adminFee', label: 'Admin fee', match: /^admin(istrative|istration)?( fee| fees| %)?$/ },
   { key: 'freeRent', label: 'Free rent (months)', match: /^(free rent|abatement|rent abatement|free months|free rent months|concessions?)$/ },
   { key: 'renewal', label: 'Renewal option rent', match: /^(renewal|option)s? ?(option)? ?(rent|rate)( psf| sf| sf yr)?$|^renewal option$/ },
   { key: 'leaseUp', label: 'Lease-up, vacant suites (months)', match: /^(expected )?(lease up|downtime)( months| mo| period)?$/ },
-  { key: 'escalation', label: 'Escalation', match: /^(annual |rent |rental )?(escalations?|escalators?|increases?|bumps?|steps?)( %| rate)?$/ },
+  { key: 'escalation', label: 'Escalation', match: /^((annual|ann|base|rent|rental) )*(escalations?|escalators?|increases?|inc|bumps?|steps?)( %| rate)?$/ },
   { key: 'leaseType', label: 'Lease type', match: /^(lease type|type|lease structure|structure|expense structure|type of lease)$/ },
-  { key: 'recovery', label: 'Recovery', match: /^((expense|opex|cam)? ?(recovery|recoveries|reimbursements?|reimb)( type| method| structure| basis)?|expense stop|base year|base year stop|expense basis)$/ },
+  { key: 'recovery', label: 'Recovery', match: /^((expense|opex|cam)? ?(recovery|recoveries|reimbursements?|reimb)( type| method| structure| basis| %)?|expense stop|base year|base year stop|expense basis)$/ },
 ]
 
 /** A rent column's unit, from its whole header ("Rent ($/SF/yr)", "Monthly Base Rent"); null when it doesn't say. Undefined when it isn't in-place rent. */
 function rentColumn(header: string): RentUnit | null | undefined {
   const h = header.toLowerCase().replace(/\s+/g, ' ')
-  if (!/\b(rent|rate|rents|rental|psf)\b/.test(h) || /renew|option|market|free|abat|increase|escalat|bump|step|future|next|asking|start date|commence|roll|%/.test(h)) return undefined
+  if (!/\b(rent|rate|rents|rental|psf)\b/.test(h) || /renew|option|market|free|abat|increase|escalat|bump|step|future|next|asking|\binc\b|start date|commence|roll|%/.test(h)) return undefined
   const psf = /psf|\/ ?s\.?f|per s\.?f|\bsf\b|sq\.? ?ft|square f/.test(h)
   const monthly = /month|\bmo\b|\/ ?mo/.test(h)
   if (psf) return monthly ? 'psf-mo' : 'psf-yr'
@@ -187,9 +191,11 @@ interface CommercialLayout {
   headerStart: number
   headerEnd: number
   detected: Partial<Record<CommercialField, number>>
+  /** A second rent column that doesn't say what it is per: the year's rent, if the figures agree. */
+  maybeAnnual?: number
 }
 
-function matchHeader(columns: string[]): CommercialLayout['detected'] {
+function matchHeader(columns: string[]): Pick<CommercialLayout, 'detected' | 'maybeAnnual'> {
   const detected: CommercialLayout['detected'] = {}
   const keys = columns.map(headerKey)
   for (const f of FIELDS) {
@@ -205,14 +211,28 @@ function matchHeader(columns: string[]): CommercialLayout['detected'] {
   // A second column with the year's rent checks the first.
   const annual = rents.slice(1).find((r) => r.unit === 'annual')
   if (annual) detected.annualRent = annual.i
-  return detected
+  // Next to a renewal probability, downtime is what follows an expiration, not how long a vacant suite takes to lease.
+  if (detected.leaseUp !== undefined && /downtime/.test(keys[detected.leaseUp]) && keys.some((k) => /\bprob(ability)?\b/.test(k))) delete detected.leaseUp
+  return { detected, maybeAnnual: annual ? undefined : rents.slice(1).find((r) => r.unit === null)?.i }
+}
+
+/** Cells in a row of counters (1, 2, 3 …: a model's month numbers beside its table), by column. */
+function counters(row: Cell[]): Set<number> {
+  const found = new Set<number>()
+  for (let from = 0; from < row.length; ) {
+    let to = from
+    while (typeof row[to] === 'number' && row[to + 1] === (row[to] as number) + 1) to++
+    if (to - from >= 2) for (let i = from; i <= to; i++) found.add(i)
+    from = to + 1
+  }
+  return found
 }
 
 /**
  * The header of a commercial rent roll in the first 30 rows: tenant, SF, a
  * lease date and rent, and something only commercial leases have (a suite,
- * $/SF rent, escalations, recoveries or a lease type). Market rent per unit
- * means apartments.
+ * $/SF rent, escalations, recoveries or a lease type). A market rent column
+ * means apartments, unless rents are per SF or leases escalate or recover.
  */
 export function commercialLayout(grid: Cell[][]): CommercialLayout | null {
   let best: CommercialLayout | null = null
@@ -221,23 +241,20 @@ export function commercialLayout(grid: Cell[][]): CommercialLayout | null {
     const row = grid[i] ?? []
     const below = grid[i + 1] ?? []
     const candidates = [{ columns: row.map((c) => text(c)), headerEnd: i }]
-    if (below.some((c) => text(c)) && below.every((c) => typeof c !== 'number')) {
+    const counted = counters(below)
+    if (below.some((c) => text(c)) && below.every((c, k) => typeof c !== 'number' || counted.has(k))) {
       const width = Math.max(row.length, below.length)
-      candidates.push({ columns: Array.from({ length: width }, (_, c) => [text(row[c]), text(below[c])].filter(Boolean).join(' ')), headerEnd: i + 1 })
+      candidates.push({ columns: Array.from({ length: width }, (_, c) => (counted.has(c) ? '' : [text(row[c]), text(below[c])].filter(Boolean).join(' '))), headerEnd: i + 1 })
     }
     for (const { columns, headerEnd } of candidates) {
-      const d = matchHeader(columns)
+      const { detected: d, maybeAnnual } = matchHeader(columns)
       const score = Object.keys(d).length
       if (d.tenant === undefined || d.sf === undefined || d.rent === undefined || (d.start === undefined && d.end === undefined) || score <= bestScore) continue
       const keys = columns.map(headerKey)
-      const commercial =
-        keys.some((k) => /\b(suite|ste|space|bay|gla|nra)\b/.test(k)) ||
-        d.escalation !== undefined ||
-        d.leaseType !== undefined ||
-        d.recovery !== undefined ||
-        rentColumn(columns[d.rent])?.startsWith('psf')
-      if (!commercial || keys.some((k) => /^(market|mkt)( rent)?$/.test(k))) continue
-      best = { columns, headerStart: i, headerEnd, detected: d }
+      const surely = d.escalation !== undefined || d.recovery !== undefined || Boolean(rentColumn(columns[d.rent])?.startsWith('psf'))
+      const commercial = surely || d.leaseType !== undefined || keys.some((k) => /\b(suite|ste|space|bay|gla|nra)\b/.test(k))
+      if (!commercial || (!surely && keys.some((k) => /^(market|mkt)( rent)?$/.test(k)))) continue
+      best = { columns, headerStart: i, headerEnd, detected: d, maybeAnnual }
       bestScore = score
     }
   }
@@ -247,6 +264,18 @@ export function commercialLayout(grid: Cell[][]): CommercialLayout | null {
 // ---- cells ----
 
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
+
+/** A start or end given as a month number of an analysis (1, 13, 120), which no date is. */
+export function monthNumber(c: Cell): number | null {
+  const n = typeof c === 'number' ? c : /^\d{1,3}$/.test(text(c)) ? Number(text(c)) : NaN
+  return Number.isInteger(n) && n >= 1 && n <= 600 ? n : null
+}
+
+/** The first day of month n when month 1 begins on `monthOne`, or the last day for an end. */
+function monthDate(monthOne: ISODate, n: number, edge: 'start' | 'end'): ISODate {
+  const [y, m] = monthOne.split('-').map(Number)
+  return new Date(Date.UTC(y, m - 1 + (edge === 'start' ? n - 1 : n), edge === 'start' ? 1 : 0)).toISOString().slice(0, 10)
+}
 
 /** A lease date. A month without a day ("Mar-2015", "3/2015") is its first day for a start and its last for an end, and is marked inferred. */
 export function leaseDate(c: Cell, edge: 'start' | 'end'): { date: ISODate; inferred: boolean } | null {
@@ -290,9 +319,11 @@ export function readLeaseType(c: Cell): LeaseType | null {
 
 /** Recovery method in our format's words, or null when it can't be read. */
 export function readRecovery(c: Cell): string | null {
+  // A share of expenses as an Excel percentage: all or none; a part of them isn't a method we have.
+  if (c === 0 || c === 1) return c ? 'net' : 'none'
   const s = text(c).toLowerCase().replace(/\s+/g, ' ').trim()
   if (/^(net|nnn|triple net|pro.?rata( share)?|full|100%|yes)$/.test(s)) return 'net'
-  if (/^(none|no|gross|n\/a)$/.test(s)) return 'none'
+  if (/^(none|no|gross|n\/a|0(\.0+)?%)$/.test(s)) return 'none'
   const year = /^(?:(?:base[- ]year|by|base)\s*[(:-]?\s*((?:19|20)\d\d)\)?|((?:19|20)\d\d)\s*(?:base[- ]year|by|base)|((?:19|20)\d\d))$/.exec(s)
   if (year) return `base-year (${year[1] ?? year[2] ?? year[3]})`
   const stop = /^(?:expense[- ])?stop\s*[(:]?\s*(?:of\s*)?\$?\s*(\d*\.?\d+)\s*(?:\/?\s*(?:sf|psf))?\s*\)?$/.exec(s) ?? /^\$\s*(\d*\.?\d+)\s*(?:\/?\s*(?:sf|psf))?\s*(?:expense )?stop$/.exec(s)
@@ -302,6 +333,11 @@ export function readRecovery(c: Cell): string | null {
 const numberIn = (c: Cell) => {
   const v = parseNumber(c)
   return v !== null && Number.isFinite(v) ? v : null
+}
+/** Whole months from the month after `asOf`, when an analysis starts, to the month of `date`. */
+const monthsUntil = (asOf: ISODate, date: ISODate) => {
+  const at = (d: ISODate) => Number(d.slice(0, 4)) * 12 + Number(d.slice(5, 7))
+  return at(date) - at(asOf) - 1
 }
 const isDash = (s: string) => /^\$?\s*[-–—]*$/.test(s)
 
@@ -313,6 +349,13 @@ const round = (n: number, d: number) => Math.round(n * 10 ** d) / 10 ** d
 
 /** Escalations so far, counted as the engine counts them. */
 const anniversaries = (start: ISODate, date: ISODate) => Math.max(0, wholeYearsBetween(start, date))
+
+/** Whether a column is $/SF × SF on every row that has all three (two rows at least). */
+function yearsRent(rows: Cell[][], sf: number | null, rent: number | null, column: number): boolean {
+  if (sf === null || rent === null) return false
+  const full = rows.map((r) => [r[sf], r[rent], r[column]].map((c) => numberIn(c ?? null))).filter((v): v is number[] => v.every((x) => x !== null && x > 0))
+  return full.length >= 2 && full.every(([a, b, c]) => Math.abs(a * b - c) <= Math.max(2, 0.01 * c))
+}
 
 export function convertCommercial(grid: Cell[][], opts: CommercialOptions = {}): CommercialConversion | null {
   const layout = commercialLayout(grid)
@@ -334,6 +377,12 @@ export function convertCommercial(grid: Cell[][], opts: CommercialOptions = {}):
     return { ...base, column: found ?? null, provenance: found === undefined ? null : 'synonym' }
   })
   const col = (k: CommercialField) => fields.find((f) => f.key === k)!.column
+  const annualField = fields.find((f) => f.key === 'annualRent')!
+  if (annualField.provenance === null && layout.maybeAnnual !== undefined && yearsRent(grid.slice(layout.headerEnd + 1), col('sf'), col('rent'), layout.maybeAnnual)) {
+    annualField.column = layout.maybeAnnual
+    annualField.provenance = 'detected'
+    flags.push(`“${layout.columns[layout.maybeAnnual]}” is the year's rent: it equals $/SF × SF on every row.`)
+  }
   const rentAt = col('rent')
   const headerUnit = rentAt === null ? null : (rentColumn(layout.columns[rentAt] ?? '') ?? null)
   const rentUnit = opts.rentUnit ?? headerUnit
@@ -345,9 +394,11 @@ export function convertCommercial(grid: Cell[][], opts: CommercialOptions = {}):
   // ---- title rows ----
   let rawName = ''
   let asOf: ISODate | null = null
-  for (const row of grid.slice(0, layout.headerStart)) {
+  for (const [i, row] of grid.slice(0, layout.headerStart).entries()) {
     const t = row.map((c) => text(c)).find(Boolean)
     if (!t) continue
+    // Several cells right above the header are captions over groups of columns, not a title.
+    if (i === layout.headerStart - 1 && row.filter((c) => text(c)).length > 1 && !AS_OF_PATTERN.test(t)) continue
     const m = AS_OF_PATTERN.exec(t)
     if (m) asOf = parseDate(m[1].trim())
     else if (!/^(commercial |tenant )?rent roll\b/i.test(t) && !rawName) rawName = t
@@ -366,6 +417,7 @@ export function convertCommercial(grid: Cell[][], opts: CommercialOptions = {}):
     rentBasis,
     rentBasisProvenance: opts.rentBasis ? 'user' : headerBasis ? 'synonym' : null,
     rentBasisMatters: false,
+    monthNumbers: false,
     leases: [],
     vacancies: [],
     totals: [],
@@ -391,6 +443,11 @@ export function convertCommercial(grid: Cell[][], opts: CommercialOptions = {}):
   const skipped: number[] = []
   const offAnnual: string[] = []
   const unread: string[] = []
+  const bare: { row: number; sf: number; annual: number | null; asking?: number }[] = []
+  const opening: string[] = []
+  const numbered: CommercialLease[] = []
+  const escalatesIn = layout.columns.findIndex((c) => /^((rent )?(escalation|increase|bump) month|month of (escalation|increase))$/.test(headerKey(c)))
+  const otherMonth: string[] = []
   let last: CommercialLease | null = null
   let done = false
 
@@ -425,8 +482,14 @@ export function convertCommercial(grid: Cell[][], opts: CommercialOptions = {}):
     const suite = text(cell('suite'))
     const sf = number('sf')
     const rent = number('rent')
-    const start = leaseDate(cell('start'), 'start')
-    const end = leaseDate(cell('end'), 'end')
+    const months = { start: monthNumber(cell('start')), end: monthNumber(cell('end')) }
+    const dateAt = (edge: 'start' | 'end') => {
+      const month = months[edge]
+      if (month === null) return leaseDate(cell(edge), edge)
+      return opts.monthOne ? { date: monthDate(opts.monthOne, month, edge), inferred: true } : null
+    }
+    const start = dateAt('start')
+    const end = dateAt('end')
 
     if (!sf || sf <= 0) {
       // A date and a rent under a lease: its next rent step.
@@ -438,9 +501,17 @@ export function convertCommercial(grid: Cell[][], opts: CommercialOptions = {}):
       else if (row.some((c) => numberIn(c) !== null)) skipped.push(n)
       continue
     }
-    if (VACANT.test(tenant) || VACANT.test(suite) || (!tenant && !start && !end)) {
+    if (!tenant && !suite && !text(cell('start')) && !text(cell('end'))) {
+      bare.push({ row: n, sf, annual: number('annualRent'), ...(rent ? { asking: psf(rent, sf) } : {}) })
+      last = null
+      continue
+    }
+    if (VACANT.test(tenant) || VACANT.test(suite) || (!tenant && !text(cell('start')) && !text(cell('end')))) {
       if (!tenant && !VACANT.test(suite)) flags.push(`Row ${n}: no tenant, dates or lease, so suite ${suite || '(blank)'} is read as vacant.`)
-      const leaseUp = number('leaseUp')
+      // A vacant row with a start is a lease the file assumes; how long until then is the suite's lease-up.
+      const assumed = months.start !== null ? months.start - 1 : start && asOf ? monthsUntil(asOf, start.date) : null
+      const leaseUp = assumed !== null && assumed >= 0 ? assumed : number('leaseUp')
+      if (leaseUp !== null && leaseUp === assumed) opening.push(`${suite || `row ${n}`} (${leaseUp})`)
       vacancies.push({
         row: n,
         suite: suite.replace(VACANT, '').trim() || suite || `Vacant ${vacancies.length + 1}`,
@@ -468,6 +539,7 @@ export function convertCommercial(grid: Cell[][], opts: CommercialOptions = {}):
       return second
     }
     for (const k of ['start', 'end', 'escalation', 'leaseType', 'recovery'] as const) if (text(cell(k))) lease.raw[k] = text(cell(k))
+    if (months.start !== null || months.end !== null) numbered.push(lease)
     lease.start = take('start', start?.date ?? null, (s) => parseDate(s))
     lease.end = take('end', end?.date ?? null, (s) => parseDate(s))
     if (start?.inferred && lease.sources.start === 'file') lease.sources.start = 'inferred'
@@ -479,6 +551,8 @@ export function convertCommercial(grid: Cell[][], opts: CommercialOptions = {}):
     const blankRecovery = !text(cell('recovery'))
     lease.recovery = take('recovery', stated ?? (blankRecovery ? fromType : null), readRecovery)
     if (!stated && lease.sources.recovery === 'file') lease.sources.recovery = 'inferred'
+    const bumpMonth = escalatesIn < 0 ? null : numberIn(row[escalatesIn] ?? null)
+    if (bumpMonth !== null && lease.start && bumpMonth !== Number(lease.start.slice(5, 7))) otherMonth.push(`${tenant} (month ${bumpMonth})`)
     const escalation = readEscalation(cell('escalation'))
     lease.escalation = take('escalation', escalation, readEscalation)
 
@@ -516,6 +590,39 @@ export function convertCommercial(grid: Cell[][], opts: CommercialOptions = {}):
     lease.sources.escalation = 'file'
   }
 
+  // ---- rows with an SF and nothing else ----
+  const suitesSF = [...leases, ...vacancies].reduce((t, x) => t + x.sf, 0)
+  for (const b of bare) {
+    if (fileTotals.sf === undefined && leases.length + vacancies.length > 1 && Math.abs(b.sf - suitesSF) <= 0.5) {
+      fileTotals.sf = b.sf
+      if (b.annual !== null) fileTotals.annual = b.annual
+      flags.push(`Row ${b.row} has no label, and its SF is the sum of the suites: read as the file's totals row.`)
+    } else {
+      flags.push(`Row ${b.row}: no tenant, suite, dates or lease, so its ${fmt.sf(b.sf)} are read as vacant.`)
+      vacancies.push({ row: b.row, suite: `Vacant ${vacancies.length + 1}`, sf: b.sf, ...(b.asking !== undefined ? { asking: b.asking } : {}) })
+    }
+  }
+
+  // ---- month numbers ----
+  out.monthNumbers = numbered.length > 0
+  if (numbered.length) {
+    if (!opts.monthOne) blockers.push('Starts and ends are month numbers of an analysis (1, 2, …), not dates. Enter the month that month 1 is under Month 1 is.')
+    else {
+      out.asOf = asOf ??= opts.monthOne
+      flags.push(`Starts and ends are month numbers in the file, turned into dates with month 1 = ${opts.monthOne.slice(0, 7)} (yours); starts are the month's first day and ends its last.`)
+    }
+    const atOne = numbered.filter((l) => monthNumber(l.raw.start) === 1)
+    if (atOne.length) {
+      flags.push(
+        `${atOne.length} lease${atOne.length === 1 ? ' starts' : 's start'} in month 1, which is usually the analysis start and not the real commencement. Anniversaries, and so escalations, follow the start: enter the real date under Lease terms if you have it.`,
+      )
+    }
+  }
+  if (otherMonth.length) flags.push(`The file escalates in a month other than the start's for ${otherMonth.slice(0, 6).join(', ')}${otherMonth.length > 6 ? '…' : ''}; the engine escalates on the start's anniversary.`)
+  if (opening.length) {
+    flags.push(`The file assumes a future lease on vacant suites; their lease-up is the months until it starts: ${opening.join(', ')}. Its term and escalation aren't carried over: the engine uses its own market lease terms.`)
+  }
+
   // ---- the year's rent as the file states it, before any working back to the start ----
   const add = (xs: number[]) => round(xs.reduce((s, x) => s + x, 0), 2)
   const annualRent = add(leases.map((l) => (l.rentPSF ?? 0) * l.sf))
@@ -550,7 +657,8 @@ export function convertCommercial(grid: Cell[][], opts: CommercialOptions = {}):
     return names.length > 6 ? `${names.slice(0, 6).join(', ')} and ${names.length - 6} more` : names.join(', ')
   }
   for (const term of ['start', 'end', 'escalation', 'leaseType', 'recovery'] as const) {
-    const without = leases.filter((l) => l[term] === null)
+    const pending = (l: CommercialLease) => !opts.monthOne && (term === 'start' || term === 'end') && monthNumber(l.raw[term]) !== null
+    const without = leases.filter((l) => l[term] === null && !pending(l))
     if (!without.length) continue
     const read = [...new Set(without.flatMap((l) => (l.raw[term] ? [`“${l.raw[term]}”`] : [])))]
     blockers.push(
@@ -566,7 +674,7 @@ export function convertCommercial(grid: Cell[][], opts: CommercialOptions = {}):
     return n ? [`${TERM_LABELS[t].toLowerCase()} on ${n}`] : []
   })
   if (entered.length) flags.push(`Lease terms entered by you, not in the file: ${entered.join(', ')} lease${leases.length === 1 ? '' : 's'}.`)
-  const inferredDates = leases.filter((l) => l.sources.start === 'inferred' || l.sources.end === 'inferred')
+  const inferredDates = leases.filter((l) => !numbered.includes(l) && (l.sources.start === 'inferred' || l.sources.end === 'inferred'))
   if (inferredDates.length) flags.push(`Dates given as a month only: starts are the month's first day and ends its last (${who(inferredDates)}).`)
   const inferredRecovery = leases.filter((l) => l.sources.recovery === 'inferred')
   if (inferredRecovery.length) flags.push(`Recovery taken from the lease type (NNN = net) for ${who(inferredRecovery)}.`)
@@ -576,6 +684,9 @@ export function convertCommercial(grid: Cell[][], opts: CommercialOptions = {}):
   if (leases.some((l) => !l.suite)) flags.push(`No suite for ${who(leases.filter((l) => !l.suite))}.`)
   if (unread.length) flags.push(`Not understood and left out: ${unread.join('; ')}.`)
   if (offAnnual.length) flags.push(`Rent × SF doesn’t match the annual rent column for ${offAnnual.slice(0, 6).join(', ')}${offAnnual.length > 6 ? '…' : ''}.`)
+  const mapped = new Set(fields.map((f) => f.column))
+  const unused = [...new Set(layout.columns.filter((label, i) => label && !mapped.has(i) && i !== escalatesIn && grid.slice(layout.headerEnd + 1).some((r) => text(r[i]))))]
+  if (unused.length) flags.push(`Columns not used: ${unused.slice(0, 20).join(', ')}${unused.length > 20 ? ` and ${unused.length - 20} more` : ''}.`)
   if (skipped.length) flags.push(`Row${skipped.length === 1 ? '' : 's'} ${skipped.slice(0, 12).join(', ')} with numbers but no tenant and SF (or after the total) were skipped.`)
 
   // ---- totals ----
@@ -590,11 +701,17 @@ export function convertCommercial(grid: Cell[][], opts: CommercialOptions = {}):
     // Rents per SF are printed to the cent, so a year's rent can be off by half a cent per SF.
     match: file === undefined ? null : Math.abs(converted - file) <= (kind === 'sf' ? 0.5 : Math.max(2, 0.005 * leasedSF)),
   })
+  // Some files add the rent asked for vacant suites into the total.
+  const withAsking = add([annualRent, ...vacancies.map((v) => (v.asking ?? 0) * v.sf)])
+  const rentCheck = check('Annual rent ($/yr)', 'usd', annualRent, fileTotals.annual)
+  const askingCheck = check('Annual rent with vacant asking ($/yr)', 'usd', withAsking, fileTotals.annual)
+  const asking = rentCheck.match === false && askingCheck.match === true
+  if (asking) flags.push('The file’s annual rent total includes the rent asked for vacant suites.')
   out.totals = [
     check('Leased SF', 'sf', leasedSF, fileTotals.leasedSF),
     check('Vacant SF', 'sf', vacantSF, fileTotals.vacantSF),
     check('Rentable SF', 'sf', out.rentableSF, fileTotals.sf),
-    check('Annual rent ($/yr)', 'usd', annualRent, fileTotals.annual),
+    asking ? askingCheck : rentCheck,
   ]
   if (out.totals.every((t) => t.file === null)) flags.push('No totals row: the conversion can’t be checked against the file’s own totals.')
   flags.push(`Rentable SF is the suites’ total, ${fmt.sf(out.rentableSF)}.`)

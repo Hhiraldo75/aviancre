@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { parseCSV } from './csv'
 import { commercialCSV, commercialGrid, commercialMismatches, commercialReady, convertCommercial, leaseDate, readEscalation, readLeaseType, readRecovery } from './rentRollCommercial'
-import { detectLayout } from './rentRollConvert'
+import * as XLSX from 'xlsx'
+import type { Cell } from './rentRollCells'
+import { detectLayout, pickSheet } from './rentRollConvert'
+import { readRentRollSheets } from './rentRollFile'
 import { parseRentRoll } from './rentRollImport'
 
 const HEAD = 'Tenant,Suite,SF,Lease Start,Lease Expiration,Starting Annual Rent,Escalations,Lease Type,Recoveries'
@@ -135,5 +138,104 @@ describe('converting a commercial rent roll', () => {
     expect(commercialReady(off, true)).toBe(true)
     const none = convertCommercial(doc('A,1,"1,000",1/1/2022,1/1/2030,"$20,000",3%,NNN,'))!
     expect(none.flags.join()).toMatch(/No totals row/)
+  })
+})
+
+/** A fictional rent roll laid out like the input sheet of a lease-by-lease model. */
+const MODEL: Cell[][] = [
+  [null, 'RENT ROLL'],
+  [null, 'First lease', null, null, null, null, null, null, null, null, null, 'Next lease'],
+  [null, null, null, null, 'Month', 'Month', 'Current', 'Current', 'Base Rent', 'Escalation', 'Reimb.', 'Market', 'Renewal', 'Downtime', null, 1, 1, 1],
+  [null, 'Suite', 'Tenant', 'NRA (SF)', 'Start', 'Expire', 'Rent/SF', 'Rent', 'Inc. %', 'Month (#)', '%', 'Rent', 'Probability', 'Months', null, 1, 2, 3],
+  [null, null, null, 10_000, null, null, 18.2, 182_000],
+  [null, 'A', 'Larkspur Press', 6_000, 1, 18, 17, 102_000, 0.025, 1, 0, 19, 0.6, 7, null, 6_000, 6_000, 6_000],
+  [null, 'B', 'Fennel & Co', 3_000, 1, 40, 20, 60_000, 0.025, 9, 1, 19, 0.6, 7, null, 3_000, 3_000, 3_000],
+  [null, 'C', 'Vacant', 1_000, 5, 64, 20, 20_000, 0.025, 5, 0, 19, 0.6, 7, null, 0, 0, 0],
+]
+const without = (column: number) => MODEL.map((r) => r.filter((_, i) => i !== column))
+const READY = { name: 'Larkspur Yard', monthOne: '2026-03-01', fill: { leaseType: 'modified-gross' } }
+
+describe('a rent roll from a lease model', () => {
+  it('is commercial despite a market rent column, and reads a two-row header beside month counters', () => {
+    expect(detectLayout(MODEL)).toBe('commercial')
+    const c = convertCommercial(MODEL, READY)!
+    expect(c.headerRow).toBe(3)
+    expect(c.fields.filter((f) => f.column !== null).map((f) => [f.key, c.columns[f.column!]])).toEqual([
+      ['tenant', 'Tenant'],
+      ['suite', 'Suite'],
+      ['sf', 'NRA (SF)'],
+      ['start', 'Month Start'],
+      ['end', 'Month Expire'],
+      ['rent', 'Current Rent/SF'],
+      ['annualRent', 'Current Rent'],
+      ['escalation', 'Base Rent Inc. %'],
+      ['recovery', 'Reimb. %'],
+    ])
+    expect(c.rentBasis).toBe('current')
+  })
+
+  it('never reads month numbers as dates: it asks what month 1 is', () => {
+    const c = convertCommercial(MODEL, { ...READY, monthOne: undefined })!
+    expect(c.monthNumbers).toBe(true)
+    expect(c.leases.map((l) => [l.start, l.end])).toEqual([[null, null], [null, null]])
+    expect(c.blockers).toEqual([expect.stringContaining('Month 1 is')])
+    const asked = convertCommercial(MODEL, READY)!
+    expect(asked.blockers).toEqual([])
+    expect(asked.asOf).toBe('2026-03-01')
+    expect(asked.leases.map((l) => [l.start, l.end])).toEqual([['2026-03-01', '2027-08-31'], ['2026-03-01', '2029-06-30']])
+    expect(asked.flags.join(' ')).toMatch(/2 leases start in month 1/)
+    const result = parseRentRoll(commercialGrid(asked), { fileName: 'x.csv', asOf: '2026-03-01', details: { assetType: 'retail', buildingClass: 'B', submarket: 'olneyville' } })
+    expect(result.issues.filter((i) => i.severity === 'error')).toEqual([])
+  })
+
+  it('reads an unlabeled totals row above the leases as totals, not as a vacant suite', () => {
+    const c = convertCommercial(MODEL, READY)!
+    expect(c.rentableSF).toBe(10_000)
+    expect(c.totals.filter((t) => t.file !== null).map((t) => [t.label, t.file, t.match])).toEqual([
+      ['Rentable SF', 10_000, true],
+      ['Annual rent with vacant asking ($/yr)', 182_000, true],
+    ])
+    // An SF that isn't the suites' sum is still flagged as vacant space.
+    const other = convertCommercial(MODEL.map((r, i) => (i === 4 ? [null, null, null, 9_000] : r)), READY)!
+    expect(other.vacancies.map((v) => v.sf)).toEqual([1_000, 9_000])
+    expect(other.flags.join(' ')).toMatch(/Row 5: no tenant, suite, dates or lease/)
+  })
+
+  it('takes a vacant suite’s lease-up from the lease the file assumes, not from the downtime after expirations', () => {
+    expect(convertCommercial(MODEL, READY)!.vacancies).toEqual([{ row: 8, suite: 'C', sf: 1_000, leaseUp: 4, asking: 20 }])
+    const dated = doc('A,1,"1,000",1/1/2022,1/1/2030,"$5,000",none,NNN,', 'Vacant,2,500,2/1/2027,1/31/2032,,,,')
+    expect(convertCommercial(dated)!.vacancies[0].leaseUp).toBe(3)
+  })
+
+  it('doesn’t take captions over the columns for the property name', () => {
+    expect(convertCommercial(MODEL, { ...READY, name: undefined })!.name).toBe('')
+  })
+
+  it('reads a recovery share of none or all, and asks about a part', () => {
+    expect([0, 1, 0.5].map(readRecovery)).toEqual(['none', 'net', null])
+  })
+
+  it('flags escalations in another month than the start’s, and the columns it leaves out', () => {
+    const flags = convertCommercial(MODEL, READY)!.flags.join(' ')
+    expect(flags).toMatch(/other than the start's for Larkspur Press \(month 1\), Fennel & Co \(month 9\)/)
+    expect(flags).toMatch(/Columns not used: Market Rent, Renewal Probability, Downtime Months\./)
+  })
+
+  it('takes a rent column that doesn’t say its unit as the year’s rent only when the figures agree', () => {
+    const off = MODEL.map((r, i) => (i === 5 ? r.map((c, k) => (k === 7 ? 90_000 : c)) : r))
+    expect(convertCommercial(off, READY)!.fields.find((f) => f.key === 'annualRent')!.column).toBeNull()
+    expect(convertCommercial(without(6), READY)!.blockers.join(' ')).toMatch(/doesn't say what the rent is per/)
+  })
+
+  it('is found on a later sheet of a workbook', async () => {
+    const wb = XLSX.utils.book_new()
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['Cash flow'], ['Net income', 1, 2, 3]]), 'Model')
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(MODEL), 'Rent Roll')
+    const sheets = await readRentRollSheets('model.xlsx', new Uint8Array(XLSX.write(wb, { type: 'array', bookType: 'xlsx' })))
+    expect(sheets.map((s) => s.name)).toEqual(['Model', 'Rent Roll'])
+    expect(pickSheet(sheets)).toBe(1)
+    expect(pickSheet([sheets[1], sheets[0]])).toBe(0)
+    expect(pickSheet([sheets[0], sheets[0]])).toBe(0)
+    expect(convertCommercial(sheets[1].grid, READY)!.rentableSF).toBe(10_000)
   })
 })

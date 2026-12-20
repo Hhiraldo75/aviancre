@@ -5,13 +5,15 @@
  * `npm run import`. Reads CSV, Excel, and the pages of a PDF.
  *
  *   npm run convert -- <file.csv|file.xlsx|file.pdf> [--pages 12-14] [--accept-flagged] [--name "Property name"]
- *                      [--escalation 3%] [--lease-type NNN] [--recovery net] [--rent-unit annual] [--allow-mismatch] [--dump]
+ *                      [--escalation 3%] [--lease-type NNN] [--recovery net] [--rent-unit annual] [--month-one 2026-01] [--sheet name] [--allow-mismatch] [--dump]
  *
  * For a PDF, without --pages it lists the pages that look like a rent roll and
  * stops. Rows the rebuild wasn't sure of stop it too, unless --accept-flagged.
  * --escalation, --lease-type and --recovery fill in commercial lease terms the
  * file leaves blank; they never replace what it says. --rent-basis says whether
- * its rents are each lease's starting rent or what it pays now.
+ * its rents are each lease's starting rent or what it pays now, and --month-one
+ * when month 1 is if its starts and ends are month numbers. A workbook's sheet
+ * that reads as a rent roll is used, or the one named with --sheet.
  *
  * Writes private-deals/<file>-unit-rent-roll.csv, or <file>-rent-roll.csv for a
  * commercial one (next to the file when it is
@@ -32,11 +34,12 @@ import {
   detectLayout,
   FORMAT_LABELS,
   formatTotal,
+  pickSheet,
   presetsFromFile,
   totalsMismatches,
   type RentRollPreset,
 } from '../src/lib/rentRollConvert'
-import { readRentRollFile } from '../src/lib/rentRollFile'
+import { readRentRollSheets } from '../src/lib/rentRollFile'
 import {
   commercialCSV,
   commercialGrid,
@@ -56,8 +59,8 @@ import { PRIVATE_DIR } from './privateDeals'
 
 const USAGE =
   'Usage: npm run convert -- <file.csv|file.xlsx|file.pdf> [--pages 12-14] [--accept-flagged] [--name "Property name"] ' +
-  '[--escalation 3%] [--lease-type NNN] [--recovery net] [--rent-unit psf-yr|psf-mo|annual|monthly] [--rent-basis starting|current] [--allow-mismatch] [--dump]'
-const VALUE_FLAGS = ['name', 'pages', 'escalation', 'lease-type', 'recovery', 'rent-unit', 'rent-basis']
+  '[--escalation 3%] [--lease-type NNN] [--recovery net] [--rent-unit psf-yr|psf-mo|annual|monthly] [--rent-basis starting|current] [--month-one YYYY-MM] [--sheet name] [--allow-mismatch] [--dump]'
+const VALUE_FLAGS = ['name', 'pages', 'escalation', 'lease-type', 'recovery', 'rent-unit', 'rent-basis', 'month-one', 'sheet']
 const BOOL_FLAGS = ['allow-mismatch', 'dump', 'accept-flagged']
 const PRESETS_PATH = join(PRIVATE_DIR, 'rent-roll-presets.json')
 
@@ -81,7 +84,16 @@ const pdf = isPdf(file)
 if (!pdf && (flag('pages') !== undefined || args.includes('--accept-flagged'))) fail('--pages and --accept-flagged are for PDFs.')
 const grid: Cell[][] = pdf
   ? await pdfGrid(file, { kind: 'rent-roll', pages: flag('pages'), flagName: '--pages', acceptFlagged: args.includes('--accept-flagged'), dump: args.includes('--dump'), fail })
-  : await readRentRollFile(basename(file), new Uint8Array(readFileSync(file))).catch((err: Error) => fail(err.message))
+  : await sheetGrid()
+
+async function sheetGrid(): Promise<Cell[][]> {
+  const sheets = await readRentRollSheets(basename(file!), new Uint8Array(readFileSync(file!))).catch((err: Error) => fail(err.message))
+  const wanted = flag('sheet')
+  const at = wanted === undefined ? pickSheet(sheets) : sheets.findIndex((s) => s.name.toLowerCase() === wanted.toLowerCase())
+  if (at < 0) fail(`No sheet named "${wanted}". Sheets: ${sheets.map((s) => s.name || '(CSV)').join(', ')}.`)
+  if (sheets.length > 1) console.log(`Sheet "${sheets[at].name}" (the file also has ${sheets.filter((_, i) => i !== at).map((s) => `"${s.name}"`).join(', ')}; --sheet picks another)`)
+  return sheets[at].grid
+}
 
 if (args.includes('--dump')) {
   const width = String(grid.length).length
@@ -108,7 +120,7 @@ if (layout === 'commercial') {
   convertLeases()
   process.exit(0)
 }
-for (const f of ['escalation', 'lease-type', 'recovery', 'rent-unit', 'rent-basis']) if (flag(f) !== undefined) fail(`--${f} is for commercial rent rolls; this is an apartment one.`)
+for (const f of ['escalation', 'lease-type', 'recovery', 'rent-unit', 'rent-basis', 'month-one']) if (flag(f) !== undefined) fail(`--${f} is for commercial rent rolls; this is an apartment one.`)
 
 let presets: RentRollPreset[] = []
 if (existsSync(PRESETS_PATH)) {
@@ -179,7 +191,10 @@ function convertLeases() {
   if (unit !== undefined && !RENT_UNITS.some((u) => u.value === unit)) fail(`--rent-unit must be one of: ${RENT_UNITS.map((u) => u.value).join(', ')}.`)
   const basis = flag('rent-basis')
   if (basis !== undefined && basis !== 'starting' && basis !== 'current') fail('--rent-basis must be starting or current.')
+  const month = flag('month-one')
+  if (month !== undefined && !/^\d{4}-(0[1-9]|1[0-2])(-01)?$/.test(month)) fail('--month-one must be a month, e.g. 2026-01.')
   const c = convertCommercial(grid, {
+    monthOne: month?.slice(0, 7).concat('-01'),
     name: flag('name'),
     rentUnit: unit as RentUnit | undefined,
     rentBasis: basis as RentBasis | undefined,
@@ -211,6 +226,7 @@ function convertLeases() {
   if (c.flags.length) console.log(`\nInferred or worth checking (${c.flags.length})\n${c.flags.map((x) => `  - ${x}`).join('\n')}`)
   if (c.blockers.length) {
     console.error(`\nTo fix (${c.blockers.length})\n${c.blockers.map((x) => `  - ${x}`).join('\n')}`)
+    if (c.monthNumbers && !month) console.error('\nMonth 1 is: --month-one YYYY-MM')
     const fills = (['escalation', 'leaseType', 'recovery'] as const).filter((t) => c.leases.some((l) => l[t] === null))
     const names = { escalation: '--escalation', leaseType: '--lease-type', recovery: '--recovery' }
     console.error(

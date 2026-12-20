@@ -2,10 +2,10 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNo
 import type { AssetType, BuildingClass, SubmarketId } from '../../types'
 import { SUBMARKETS } from '../../data/submarkets'
 import { fmt } from '../../lib/format'
-import { conversionGrid, convertRentRoll, detectLayout, readyToLoad, type ConvertOptions } from '../../lib/rentRollConvert'
+import { conversionGrid, convertRentRoll, detectLayout, pickSheet, readyToLoad, type ConvertOptions } from '../../lib/rentRollConvert'
 import { isPdf } from '../../lib/pdf/read'
 import { commercialGrid, commercialReady, convertCommercial, type CommercialOptions } from '../../lib/rentRollCommercial'
-import { readRentRollFile, RENT_ROLL_EXTENSIONS } from '../../lib/rentRollFile'
+import { readRentRollSheets, RENT_ROLL_EXTENSIONS, type Sheet } from '../../lib/rentRollFile'
 import { BUILDING_CLASSES, IMPORT_ASSET_TYPES, parseRentRoll, type Cell, type DealDetails, type ImportIssue } from '../../lib/rentRollImport'
 import { todayISO } from '../../lib/metrics'
 import { useAppStore } from '../../store/useAppStore'
@@ -32,6 +32,8 @@ export default function ImportRentRollDialog({ file, onClose }: { file: File; on
   const [options, setOptions] = useState<ConvertOptions>({})
   const [leaseOptions, setLeaseOptions] = useState<CommercialOptions>({})
   const [pdf, setPdf] = useState<Uint8Array | null>(null)
+  const [sheets, setSheets] = useState<Sheet[]>([])
+  const [sheetAt, setSheetAt] = useState(0)
   const [mapped, setMapped] = useState(false)
   const [mismatchOK, setMismatchOK] = useState(false)
 
@@ -42,8 +44,12 @@ export default function ImportRentRollDialog({ file, onClose }: { file: File; on
       .then(async (buf) => {
         const bytes = new Uint8Array(buf)
         if (!isPdf(file.name)) {
-          const grid = await readRentRollFile(file.name, bytes)
-          if (live) setState({ status: 'read', grid })
+          const found = await readRentRollSheets(file.name, bytes)
+          if (!live) return
+          const at = pickSheet(found)
+          setSheets(found)
+          setSheetAt(at)
+          setState({ status: 'read', grid: found[at].grid })
         } else if (live) {
           setPdf(bytes)
           setState({ status: 'pdf' })
@@ -80,7 +86,7 @@ export default function ImportRentRollDialog({ file, onClose }: { file: File; on
     if (leases) return mapped && !leases.blockers.length ? commercialGrid(leases) : null
     return state.grid
   }, [state, conversion, leases, mapped])
-  // Another table from the PDF has other rows, so choices made by row number no longer apply.
+  // Another table from the PDF, or another sheet, has other rows, so choices made by row number no longer apply.
   const takeGrid = useCallback((next: Cell[][]) => {
     setOptions({})
     setLeaseOptions({})
@@ -133,6 +139,26 @@ export default function ImportRentRollDialog({ file, onClose }: { file: File; on
                 <PdfImport bytes={pdf} kind="rent-roll" onGrid={takeGrid} />
               </Suspense>
             </div>
+          )}
+
+          {sheets.length > 1 && (mapping || !convertible) && (
+            <label className="flex items-center gap-2">
+              <span className="text-slate-400">Sheet</span>
+              <select
+                className="rounded border border-slate-600 bg-slate-900 px-1.5 py-1 text-slate-200"
+                value={sheetAt}
+                onChange={(e) => {
+                  setSheetAt(Number(e.target.value))
+                  takeGrid(sheets[Number(e.target.value)].grid)
+                }}
+              >
+                {sheets.map((s, i) => (
+                  <option key={s.name} value={i}>
+                    {s.name}
+                  </option>
+                ))}
+              </select>
+            </label>
           )}
 
           {mapping && leases && (

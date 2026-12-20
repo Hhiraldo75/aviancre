@@ -84,6 +84,17 @@ export default function CommercialMapping({
               ))}
             </select>
           </label>
+          {c.monthNumbers && (
+            <label className="flex items-center gap-2">
+              <span className="w-28 shrink-0 text-slate-300">Month 1 is</span>
+              <input
+                type="month"
+                className={`${INPUT} ${options.monthOne ? '' : 'border-red-400'}`}
+                value={options.monthOne?.slice(0, 7) ?? ''}
+                onChange={(e) => setOptions((o) => ({ ...o, monthOne: e.target.value ? `${e.target.value}-01` : undefined }))}
+              />
+            </label>
+          )}
           {c.rentBasisMatters && (
             <label className="flex items-center gap-2">
               <span className="w-28 shrink-0 text-slate-300">Rents are</span>
@@ -219,11 +230,14 @@ export default function CommercialMapping({
               </span>
               <select className={INPUT} value={f.column ?? ''} onChange={(e) => setMapping(f.key, e.target.value === '' ? null : Number(e.target.value))}>
                 <option value="">— not in file —</option>
-                {c.columns.map((label, i) => (
-                  <option key={i} value={i}>
-                    {i + 1} · {label || '(no header)'}
-                  </option>
-                ))}
+                {/* A model's sheet can run to a thousand unnamed columns. */}
+                {c.columns.map((label, i) =>
+                  label || c.columns.length <= 60 ? (
+                    <option key={i} value={i}>
+                      {i + 1} · {label || '(no header)'}
+                    </option>
+                  ) : null,
+                )}
               </select>
             </label>
           ))}

@@ -44,9 +44,9 @@ function isoDate(y: number, m: number, d: number): ISODate | null {
 
 const MONTH_NAMES = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
 
-/** YYYY-MM-DD, M/D/YYYY or M/D/YY (as Excel re-saves a CSV), "Mar 1, 2015", "1-Mar-2015", or an Excel date serial. Null when invalid. */
+/** YYYY-MM-DD, M/D/YYYY or M/D/YY (as Excel re-saves a CSV), "Mar 1, 2015", "1-Mar-2015", or an Excel date serial. Null when invalid, and for a number too small to be a date (a month number, not January 1900). */
 export function parseDate(c: Cell): ISODate | null {
-  if (typeof c === 'number') return c >= 1 && c < 110_000 ? excelSerialToISO(c) : null
+  if (typeof c === 'number') return c >= 10_000 && c < 110_000 ? excelSerialToISO(c) : null
   const s = text(c)
   let m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(s)
   if (m) return isoDate(+m[1], +m[2], +m[3])

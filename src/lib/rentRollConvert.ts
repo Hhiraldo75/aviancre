@@ -143,6 +143,18 @@ export function detectLayout(grid: Cell[][]): LayoutFormat {
   return 'unknown'
 }
 
+/**
+ * Which sheet of a workbook is the rent roll: the first if it reads as one,
+ * else a sheet named like a rent roll that does, else any that does. The
+ * caller says which sheet was read.
+ */
+export function pickSheet(sheets: { name: string; grid: Cell[][] }[]): number {
+  const reads = (i: number) => detectLayout(sheets[i].grid) !== 'unknown'
+  if (sheets.length < 2 || reads(0)) return 0
+  const order = sheets.map((_, i) => i).sort((a, b) => Number(/rent\s*roll/i.test(sheets[b].name)) - Number(/rent\s*roll/i.test(sheets[a].name)))
+  return order.find(reads) ?? 0
+}
+
 const sum = (xs: number[]) => Math.round(xs.reduce((s, x) => s + x, 0) * 100) / 100
 
 export function convertRentRoll(grid: Cell[][], opts: ConvertOptions = {}): Conversion {
