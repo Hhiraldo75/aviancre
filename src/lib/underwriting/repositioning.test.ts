@@ -419,3 +419,37 @@ describe('As-is vs Value-add on Dorrance Street Offices', () => {
     expect([...c.valueAdd.warnings, ...c.warnings].filter((w) => w.startsWith('Value-add'))).toEqual(['Value-add plan: no suites are included, so the plan does nothing.'])
   })
 })
+
+describe('commercial value-add plan in the CSV and the analyst export', () => {
+  const a = assumptionsFor(DORRANCE, AS_OF, ON)
+  const r = underwrite(DORRANCE, AS_OF, a)
+  const x = analystExport(DORRANCE, AS_OF, r, { name: 'Defaults + value-add', edits: ON })
+  const section = x.valueAdd
+  if (!section || section.status !== 'ok' || !('program' in section)) throw new Error('no commercial value-add section')
+
+  it('adds its lines to the CSV, without the apartment plan’s rows', () => {
+    const csv = toCSV(r, DORRANCE.name)
+    for (const line of ['  of which held for renovation', 'Renovation capex', 'Funded from renovation reserve', 'Unspent reserve returned', 'Renovation complete']) {
+      expect(csv).toContain(`\n${line},`)
+    }
+    expect(csv).not.toMatch(/Units renovated|renovation downtime|repositioning\.spaces/)
+    expect(csv).toContain('\nrepositioning.suites.s-350-550,1,')
+  })
+  it('gives the renewal share cases as a talking point', () => {
+    expect(section.renewalShareCases.rows.map((c) => [c.renewalsPay, c.current])).toEqual([['100%', true], ['50%', false], ['0%', false]])
+    const shown = section.renewalShareCases.rows.map((c) => c.leveredIRR.display)
+    for (const irr of shown) expect(section.renewalShareCases.talkingPoint).toContain(irr)
+    expect(section.renewalShareCases.talkingPoint).toMatch(/against \S+% as-is\.$/)
+    expect(shown[0]).toBe(x.returns.leveredIRR.display)
+  })
+  it('names the plan as a change, its inputs as estimates and its measures in every scenario', () => {
+    expect(x.meta.assumptionSet.changes).toEqual([VALUE_ADD_ON])
+    expect(section.inputs).toHaveLength(18)
+    expect(section.inputs.every((i) => i.isEstimate)).toBe(true)
+    expect(section.byScenario.map((s) => ('programFinishes' in s ? s.programFinishes : ''))).toEqual(['Month 12 (Year 1)', 'Month 18 (Year 2)', 'Month 12 (Year 1)'])
+    expect(section.suites).toMatchObject({ includedSF: { value: 113_700 }, shareOfBuilding: { display: '44%' } })
+  })
+  it('is left out while the plan is off', () => {
+    expect('valueAdd' in analystExport(DORRANCE, AS_OF, underwrite(DORRANCE, AS_OF))).toBe(false)
+  })
+})

@@ -6,23 +6,28 @@ import { isEstimate } from './defaults'
 import { DEFAULTS_SET, memoMarker, setSummary } from './assumptionSets'
 import {
   assumptionsFor,
+  defaultOf,
   defaultsFor,
   editableFields,
   fieldValue,
   isEdited,
+  isFirstPlanInput,
   VALUE_ADD_ON,
+  valueAddOn,
   type AssumptionEdits,
   type AssumptionGroupTitle,
 } from './edits'
 import { rentRollView, type ExpirationRow, type RentRollRow } from './fullView'
 import { maxBid, MAX_BID_RANGE } from './maxBid'
 import { cashFlowRows } from './report'
-import { presetChanges, scenarioComparison, SCENARIO_LABELS, SCENARIOS, withScenario, type ComparisonCell, type PresetItem } from './scenarios'
+import { changeText, presetChanges, scenarioComparison, SCENARIO_LABELS, SCENARIOS, withScenario, type ComparisonCell, type PresetItem } from './scenarios'
 import { METRIC_LABELS, SENSITIVITY_CAPTION, sensitivityGrids, sensitivityView } from './sensitivity'
 import { maxBidStat } from './summary'
 import { t12Check, T12_BENCHMARK_GAP, T12_NOI_GAP, T12_TAX_GAP } from './t12Check'
 import { DEBT_YIELD_FLOOR, DSCR_FLOOR, MARK_TO_MARKET_THRESHOLD, ROLLOVER_CONCENTRATION } from './underwrite'
-import { valueAddComparison, type ValueAddCell } from './valueAdd'
+import { monthOf } from './repositioning'
+import { repositioningComparison } from './repositioningComparison'
+import { valueAddComparison, type ValueAddCell, type ValueAddRow } from './valueAdd'
 import { operatingCashFlows } from './waterfall'
 
 /**
@@ -236,8 +241,18 @@ export function analystExport(
     t12: t12Section(property, asOf, set.edits),
     // Left out entirely while the plan is off, so the export is unchanged.
     ...(a.valueAdd?.enabled ? { valueAdd: valueAddSection(property, asOf, a, base, set.edits, assumptions.items) } : {}),
+    ...(a.repositioning?.enabled ? { valueAdd: repositioningSection(property, asOf, a, base, set.edits, assumptions.items) } : {}),
   }
 }
+
+const comparisonCell = (kind: string, c: ValueAddCell) => (kind === 'usd' && c.value !== null ? usd(c.value) : fig(c.value, c.display))
+const comparisonRow = (row: ValueAddRow) => ({
+  key: row.key,
+  label: row.label,
+  asIs: comparisonCell(row.kind, row.asIs),
+  valueAdd: comparisonCell(row.kind, row.valueAdd),
+  ...(row.change ? { change: fig(row.change.value === null ? null : row.kind === 'usd' ? Math.round(row.change.value) : row.change.value, row.change.display) } : {}),
+})
 
 /**
  * The value-add plan against the as-is case for the scenario `a` is, plus value
@@ -254,7 +269,6 @@ function valueAddSection(
   const cmp = valueAddComparison(property, asOf, a)
   if (!cmp || cmp.status === 'unavailable') return { status: 'unavailable' as const, reason: cmp?.reason ?? 'The value-add plan is off.' }
   const plan = cmp.plan
-  const cell = (kind: string, c: ValueAddCell) => (kind === 'usd' && c.value !== null ? usd(c.value) : fig(c.value, c.display))
   const rs = plan.renovations
   return {
     status: 'ok' as const,
@@ -268,13 +282,7 @@ function valueAddSection(
     inputs: items.filter((x) => x.group === 'Value-add'),
     comparison: {
       columns: ['As-is', 'Value-add', 'Change'],
-      rows: cmp.rows.map((row) => ({
-        key: row.key,
-        label: row.label,
-        asIs: cell(row.kind, row.asIs),
-        valueAdd: cell(row.kind, row.valueAdd),
-        ...(row.change ? { change: fig(row.change.value === null ? null : row.kind === 'usd' ? Math.round(row.change.value) : row.change.value, row.change.display) } : {}),
-      })),
+      rows: cmp.rows.map(comparisonRow),
     },
     returnOnCost: pct(cmp.returnOnCost),
     valueCreated: usd(cmp.valueCreated),
@@ -306,6 +314,96 @@ function valueAddSection(
     notes: cmp.notes,
   }
 }
+
+/**
+ * The commercial value-add plan (convention 20) against the as-is case, with
+ * the renewal share cases. Same `valueAdd` key as the apartment plan; `program`
+ * tells them apart.
+ */
+function repositioningSection(
+  property: Property,
+  asOf: ISODate,
+  a: UnderwritingAssumptions,
+  base: UnderwritingAssumptions,
+  edits: AssumptionEdits,
+  items: ExportAssumption[],
+) {
+  const cmp = repositioningComparison(property, asOf, a)
+  if (!cmp || cmp.status === 'unavailable') return { status: 'unavailable' as const, reason: cmp?.reason ?? 'The value-add plan is off.' }
+  const plan = cmp.plan
+  const usdCell = (c: ValueAddCell) => (c.value === null ? fig(null, c.display) : fig(Math.round(c.value), c.display))
+  const [full, half, none] = cmp.renewalShares
+  return {
+    status: 'ok' as const,
+    program: 'commercial' as const,
+    note:
+      'As-is is the same assumptions with the plan off, at the same purchase price. change is Value-add − As-is. ' +
+      `This comparison is at the ${SCENARIO_LABELS[a.scenario]} case. Quote the display strings.`,
+    funding:
+      'The whole renovation budget is funded with equity at closing: it is in total cost and equity required. ' +
+      'It is spent evenly over the work months, and anything unspent is returned to equity at sale. ' +
+      'The loan is LTV × price and funds none of the plan.',
+    inputs: items.filter((x) => x.group === 'Value-add'),
+    comparison: { columns: ['As-is', 'Value-add', 'Change'], rows: cmp.rows.map(comparisonRow) },
+    /** Full premium on every included suite ÷ budget, Year-1 dollars. */
+    returnOnCost: pct(cmp.returnOnCost),
+    /** Stabilized NOI uplift ÷ (spend + added TI and commissions): the one to compare with the exit cap. */
+    noiReturnOnCost: pct(cmp.noiReturnOnCost),
+    exitCapRate: pct(a.exit.exitCapRate.value),
+    valueCreated: usd(cmp.valueCreated),
+    npvChange: fig(Math.round(cmp.npvChange), changeText('usd', cmp.npvChange, 0).display),
+    addedLeasingCosts: usd(cmp.addedLeasing),
+    programFinishes: cmp.completion,
+    suites: {
+      included: plan.suites.map((x) => ({ suite: x.suite, tenant: x.tenant ?? 'Vacant', sf: fmt.sf(x.sf) })),
+      includedSF: fig(plan.includedSF, fmt.sf(plan.includedSF)),
+      shareOfBuilding: pct(property.physical.rentableSF.value ? plan.includedSF / property.physical.rentableSF.value : null, 0),
+      /** Included SF with a lease at the premium starting before sale. */
+      renovatedSF: fig(plan.renovatedSF, fmt.sf(plan.renovatedSF)),
+    },
+    /** Every modeled lease on the included suites; only renovated ones carry the premium. */
+    leases: plan.leases.map((l) => ({
+      suite: l.suite,
+      startMonth: monthOf(l.start),
+      renovated: l.renovated,
+      monthsHeld: l.heldMonths,
+      startingRent: `${fmt.usdCents(l.rentPerSF)}/SF`,
+    })),
+    spendByYear: cmp.spendByYear.filter((y) => y.spend > 0).map((y) => ({ year: y.year, spend: usd(y.spend), cumulative: usd(y.cumulative) })),
+    /** A talking point: how much of the plan rests on renewing tenants paying the premium. */
+    renewalShareCases: {
+      note: 'The same plan with renewing tenants paying 100%, 50% or 0% of the premium; new tenants always pay all of it. Everything else is unchanged.',
+      talkingPoint:
+        `Levered IRR is ${full.leveredIRR.display} if renewing tenants pay the full premium, ${half.leveredIRR.display} if they pay half and ` +
+        `${none.leveredIRR.display} if they pay none, against ${fmtPct(cmp.asIs.metrics.leveredIRR)} as-is.`,
+      rows: cmp.renewalShares.map((x) => ({
+        renewalsPay: x.label,
+        current: x.current,
+        leveredIRR: fig(x.leveredIRR.value, x.leveredIRR.display),
+        vsAsIs: fig(x.leveredIRRChange.value, x.leveredIRRChange.display),
+        npvChange: usdCell(x.npvChange),
+        valueCreated: usdCell(x.valueCreated),
+        noiReturnOnCost: fig(x.noiReturnOnCost.value, x.noiReturnOnCost.display),
+      })),
+    },
+    /** The plan's own measures in each scenario, at the Base price. */
+    byScenario: SCENARIOS.map((s) => {
+      const c = repositioningComparison(property, asOf, withScenario(base, s, edits))
+      if (!c || c.status === 'unavailable') return { scenario: SCENARIO_LABELS[s], status: 'unavailable' as const }
+      return {
+        scenario: SCENARIO_LABELS[s],
+        valueCreated: usd(c.valueCreated),
+        npvChange: fig(Math.round(c.npvChange), changeText('usd', c.npvChange, 0).display),
+        noiReturnOnCost: pct(c.noiReturnOnCost),
+        programFinishes: c.completion,
+      }
+    }),
+    warnings: [...plan.warnings, ...cmp.warnings],
+    notes: cmp.notes,
+  }
+}
+
+const fmtPct = (x: number | null) => (x === null ? '—' : fmt.pct(x, 2))
 
 /** The loaded T-12 against the Base underwriting at the set's edits; null when no T-12 is loaded. */
 function t12Section(property: Property, asOf: ISODate, edits: AssumptionEdits) {
@@ -403,12 +501,12 @@ function assumptionsSection(property: Property, asOf: ISODate, a: UnderwritingAs
       ...(v.notes ? { notes: v.notes } : {}),
       isEstimate: isEstimate(v),
       edited: isEdited(v),
-      default: f.format(fieldValue(defaults, f.key).value),
+      default: defaultOf(a, defaults, f).text,
     }
   })
   // The plan's switch heads its inputs, as in the app's "Assumptions changed" list.
   const edited = items.flatMap((x) => [
-    ...(x.key === 'valueAdd.unitCount' ? [VALUE_ADD_ON] : []),
+    ...(isFirstPlanInput(x.key) ? [VALUE_ADD_ON] : []),
     ...(x.edited ? [`${x.label} ${x.display} (default ${x.default})`] : []),
   ])
   return {
@@ -419,7 +517,7 @@ function assumptionsSection(property: Property, asOf: ISODate, a: UnderwritingAs
     settings: [
       { label: 'Analysis start', display: fmt.monthYear(a.acquisition.analysisStartDate) },
       ...(a.multifamily ? [] : [{ label: 'Vacant space recovery', display: fmt.label(a.leasing.vacantSpaceRecovery) }]),
-      ...(a.valueAdd?.enabled ? [{ label: 'Value-add plan', display: 'On' }] : []),
+      ...(valueAddOn(a) ? [{ label: 'Value-add plan', display: 'On' }] : []),
       { label: 'Debt', display: a.debt.enabled ? 'On' : 'Off' },
       { label: 'Exit NOI', display: a.exit.capForwardNOI ? 'Forward year (hold + 1)' : 'Final hold year' },
     ],

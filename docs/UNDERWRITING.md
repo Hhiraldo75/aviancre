@@ -144,7 +144,7 @@ Going-in cap, raw and normalized year-11 NOI, in-place vs market rent, unlevered
 So five independent Excel models back the engine: Atwells (retail, NNN), Westminster (office, base year), Fernhill (apartments), Fernhill with the value-add plan, and Industrial Check Flex (industrial, NNN and expense stops). All five golden tests share the checks in `src/lib/underwriting/goldenChecks.ts`.
 - `npm run rent-roll -- <property-id> [--out path]` exports every lease and vacant-suite field the engine reads, including the renewal option rent and the base-year expense amount (default `docs/rent-roll-<property-id>.csv`; the Atwells export is `docs/atwells-rent-roll.csv`). A property block (asset type, building class, submarket, address) follows the rentable SF line: those set the market defaults. The rent roll import reads this format back.
 
-**Value-add plan** (`src/lib/underwriting/valueAdd.ts`; the rules are convention 19).
+**Value-add plan, apartments** (`src/lib/underwriting/valueAdd.ts`; the rules are convention 19). The commercial plan is below it.
 
 - **Turning it on.** Full underwriting > Assumptions > *Value-add* has the on/off switch, which only unit rent rolls get. The plan's inputs appear while it is on.
 - **Storage.** The switch is stored as `valueAdd.enabled: 1` and the inputs as `valueAdd.*`, so they are saved in assumption sets and recorded in the memo marker. Turning the plan off keeps its inputs. While it is off they change nothing: they aren't counted or listed as changes, and every output is byte-identical to a run without them.
@@ -171,6 +171,15 @@ So five independent Excel models back the engine: Atwells (retail, NNN), Westmin
   - Fernhill with the plan on: price, reserve, value created, presets, and set round-trip
 
   The Fernhill value-add golden test (above) freezes the plan's full result, matched to an independent Excel model.
+
+**Value-add plan, office, retail and industrial** (`src/lib/underwriting/repositioning.ts` and `repositioningComparison.ts`; the rules are convention 20).
+
+- **Storage.** The switch is the same `valueAdd.enabled: 1`; the inputs are `repositioning.*`, with one 0/1 entry per suite (`repositioning.suites.s-350-550`), keyed by suite name so it survives a lease turning into a vacancy. Off, they are inert like the apartment plan's, and every output is byte-identical to a run without them.
+- **Budget and premium basis.** `repositioning.budgetBasis` (0 = $/SF of included suites, 1 = a total) and `repositioning.premiumBasis` (0 = $/SF/yr, 1 = % of market) say how the amount was entered. Switching basis restates the amount, so it changes nothing by itself.
+- **Comparison.** As-is vs Value-add at the same price: Year-1 and stabilized NOI, completion, suites in the plan, reserve, spend, unspent, TI & commissions, both returns on cost, exit value, value created, NPV, equity, IRRs, multiple and minimum DSCR. Under it are the renewal share cases (100%, 50%, 0%), each a full engine run.
+- **Command line.** `npm run underwrite -- <id> --value-add` prints the comparison, the renewal share cases and the leases on the suites in the plan, and writes `…--value-add--schedule.csv`: one row per modeled lease on those suites (times E, B and end in months from the analysis start, renovated or not, months held, new-tenant, renewal and blended rents, free rent, TI and commissions per SF), so each can be checked in Excel.
+- **Analyst JSON.** A `valueAdd` section with `program: 'commercial'`, including `renewalShareCases` with a `talkingPoint` sentence the memo quotes.
+- **Tests.** `repositioning.test.ts`: the worked example in convention 20, each rule, the defaults by type, both bases, Downside and set round-trips, and Atwells and Westminster with the plan off and inert inputs (golden checks, byte-identical CSV and JSON). No independent Excel model has checked this plan yet, so it has no golden test.
 
 ## Rent roll import (real deals)
 

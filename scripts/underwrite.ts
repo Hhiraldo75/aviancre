@@ -23,11 +23,13 @@
  * suffix. A T-12 from anywhere but docs/samples/ is treated as real: the
  * output goes to private-deals/<id>/, even for a sample property.
  *
- * --value-add turns the value-add plan on (unit rent rolls only), with the
- * set's value-add inputs if it has any; a set may also turn it on itself. A run
- * with the plan on prints As-is vs Value-add and the pace by year, its files get
- * a "--value-add" suffix (after any scenario's), and the CSV run also writes the
- * renovation schedule, one row per renovated unit, next to the CSV.
+ * --value-add turns the value-add plan on (unit rent rolls, and office, retail
+ * and industrial), with the set's value-add inputs if it has any; a set may also
+ * turn it on itself. A run with the plan on prints As-is vs Value-add and the
+ * pace by year (commercial: the renewal share cases and the suite schedule), its
+ * files get a "--value-add" suffix (after any scenario's), and the CSV run also
+ * writes the schedule next to the CSV: one row per renovated unit, or per
+ * modeled lease on the suites in the plan.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, relative, resolve } from 'node:path'
@@ -39,7 +41,9 @@ import { readT12, statementFrom } from '../src/lib/t12Read'
 import { toCSV, toTable, underwrite } from '../src/lib/underwriting'
 import { analystExport } from '../src/lib/underwriting/analystExport'
 import { DEFAULTS_SET, parseAssumptionSetFile, setSummary } from '../src/lib/underwriting/assumptionSets'
-import { activeEdits, assumptionsFor, VALUE_ADD_KEY, type AssumptionEdits } from '../src/lib/underwriting/edits'
+import { activeEdits, assumptionsFor, VALUE_ADD_KEY, valueAddOn, type AssumptionEdits } from '../src/lib/underwriting/edits'
+import { monthOf } from '../src/lib/underwriting/repositioning'
+import { repositioningComparison } from '../src/lib/underwriting/repositioningComparison'
 import { SCENARIO_LABELS, SCENARIOS, scenarioChanges, scenarioComparison, withScenario } from '../src/lib/underwriting/scenarios'
 import { csvCell, metricRows } from '../src/lib/underwriting/report'
 import { sensitivityGrids } from '../src/lib/underwriting/sensitivity'
@@ -120,7 +124,8 @@ if (price !== undefined) {
   setName = `${setName} + --price`
 }
 if (args.includes('--value-add')) {
-  if (!assumptionsFor(property, asOf).valueAdd) fail(`--value-add needs a unit rent roll (apartments listed unit by unit); ${property.id} doesn't have one.`)
+  const { valueAdd, repositioning } = assumptionsFor(property, asOf)
+  if (!valueAdd && !repositioning) fail(`--value-add needs a unit rent roll (apartments listed unit by unit); ${property.id} doesn't have one.`)
   if (edits[VALUE_ADD_KEY] !== 1) {
     edits = { ...edits, [VALUE_ADD_KEY]: 1 }
     setName = `${setName} + --value-add`
@@ -186,6 +191,30 @@ if (va?.status === 'ok') {
   console.log(`\nValue-add plan: ${va.reason}`)
 }
 
+const program = repositioningComparison(property, asOf, result.assumptions)
+if (program?.status === 'ok') {
+  const print = (table: string[][]) => {
+    const widths = table[0].map((_, j) => Math.max(...table.map((r) => r[j].length)) + 2)
+    for (const r of table) console.log(`  ${r.map((x, j) => (j === 0 ? x.padEnd(widths[j]) : x.padStart(widths[j]))).join('')}`)
+  }
+  console.log(`\nValue-add plan (${SCENARIO_LABELS[scenario]} case, same price)`)
+  print([['', 'As-is', 'Value-add', 'Change'], ...program.rows.map((r) => [r.label, r.asIs.display, r.valueAdd.display, r.change?.display ?? ''])])
+  console.log('\n  If renewing tenants pay less of the premium:')
+  print([
+    ['Renewals pay', 'Levered IRR', 'vs as-is', 'NPV change', 'Value created', 'NOI return on cost'],
+    ...program.renewalShares.map((x) => [`${x.label}${x.current ? ' (this run)' : ''}`, x.leveredIRR.display, x.leveredIRRChange.display, x.npvChange.display, x.valueCreated.display, x.noiReturnOnCost.display]),
+  ])
+  console.log('\n  Leases on the suites in the plan (blended):')
+  print([
+    ['Suite', 'Starts', 'Premium', 'Held', 'Starting rent'],
+    ...program.plan.leases.map((l) => [l.suite, `month ${monthOf(l.start)}`, l.renovated ? 'yes' : 'no', l.heldMonths ? `${l.heldMonths} mo` : '', `${fmt.usdCents(l.rentPerSF)}/SF`]),
+  ])
+  for (const w of program.warnings) console.log(`  WARNING: ${w}`)
+  for (const n of program.notes) console.log(`  ${n}`)
+} else if (program) {
+  console.log(`\nValue-add plan: ${program.reason}`)
+}
+
 const check = t12Check(property, asOf, edits, { reason: 'not looked up on the command line (the app compares it for placed deals)' })
 if (check) {
   console.log(`\nT-12 check (${check.period}, Base case)`)
@@ -211,22 +240,30 @@ if (check) {
 // A sample with a real T-12 writes to private-deals/<id>/ like a deal.
 const isDeal = property.importedFrom !== undefined || t12IsReal
 const dir = isDeal ? resolve(PRIVATE_DIR, property.id) : outputDir(property)
-const valueAddOn = result.assumptions.valueAdd?.enabled === true
-const suffix = `${scenario === 'base' ? '' : `--${scenario}`}${valueAddOn ? '--value-add' : ''}${t12 ? '--t12' : ''}`
+const suffix = `${scenario === 'base' ? '' : `--${scenario}`}${valueAddOn(result.assumptions) ? '--value-add' : ''}${t12 ? '--t12' : ''}`
 const out = json
   ? resolve(dir, isDeal ? `underwriting${suffix}.json` : `underwriting/${property.id}${suffix}.json`)
   : resolve(dir, isDeal ? `underwriting${suffix}.csv` : `underwriting-${property.id}${suffix}.csv`)
 mkdirSync(dirname(out), { recursive: true })
 writeFileSync(out, json ? JSON.stringify(analystExport(property, asOf, result, { name: setName, edits }), null, 2) + '\n' : toCSV(result, property.name))
 console.log(`\nWrote ${out}`)
-if (!json && result.valueAdd) {
+const writeSchedule = (rows: (string | number)[][]) => {
   const schedule = out.replace(/\.csv$/, '--schedule.csv')
-  const rows = [
-    ['Unit', 'Floor plan', 'Status', 'Renovation month', 'Re-lease month', 'Re-lease rent ($/mo)', 'Renovation cost', 'Move-out cost', 'Rolls passed over (pace)'],
-    ...result.valueAdd.renovations.map((x) => [x.unit, x.floorPlan, x.status, x.month, x.releaseMonth, x.releaseRent, x.cost, x.moveOutCost, x.passedOver]),
-  ]
   writeFileSync(schedule, rows.map((r) => r.map(csvCell).join(',')).join('\n') + '\n')
   console.log(`Wrote ${schedule}`)
+}
+if (!json && result.valueAdd) {
+  writeSchedule([
+    ['Unit', 'Floor plan', 'Status', 'Renovation month', 'Re-lease month', 'Re-lease rent ($/mo)', 'Renovation cost', 'Move-out cost', 'Rolls passed over (pace)'],
+    ...result.valueAdd.renovations.map((x) => [x.unit, x.floorPlan, x.status, x.month, x.releaseMonth, x.releaseRent, x.cost, x.moveOutCost, x.passedOver]),
+  ])
+}
+if (!json && result.repositioning) {
+  // Times are months from the analysis start, as convention 20 measures them.
+  writeSchedule([
+    ['Suite', 'SF', 'Lease', 'Vacant from (E)', 'Lease start (B)', 'Lease end', 'Renovated', 'Months held', 'New-tenant rent ($/SF)', 'Renewal rent ($/SF)', 'Blended starting rent ($/SF)', 'Free rent (months)', 'TI ($/SF)', 'Commissions ($/SF)'],
+    ...result.repositioning.leases.map((l) => [l.suite, l.sf, l.order, l.from, l.start, l.end, l.renovated ? 'yes' : 'no', l.heldMonths, l.newRentPerSF, l.renewalRentPerSF, l.rentPerSF, l.freeRentMonths, l.tiPerSF, l.lcPerSF]),
+  ])
 }
 
 /** A T-12 for the property: a mapped .json from the app, or a CSV/.xlsx statement mapped automatically. */
