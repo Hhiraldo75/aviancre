@@ -198,7 +198,7 @@ async function main() {
 
   // 5. Sensitivity and max bid
   step = 5
-  await caption('Every grid cell re-runs the full model. Max bid ≈ $3.7M vs $4.15M price')
+  await caption('Every grid cell re-runs the full model. Max bid $3.55M vs $3.90M price')
   await click(panel.locator('summary', { hasText: /warning/ }), 300)
   await click(uwTab('Returns'), 1500)
   await moveTo(panel.getByRole('heading', { name: /Exit cap × rent growth/i }).first().or(panel.getByText(/Exit cap × rent growth/i).first()))
@@ -235,7 +235,7 @@ async function main() {
   step = 8
   await click(page.getByRole('button', { name: 'Close full underwriting' }), 600)
   await click(page.getByRole('button', { name: 'Show the welcome screen' }), 600)
-  await caption('Validated against two Excel models, to the cent · 600+ tests · code on GitHub')
+  await caption('Validated against five independent Excel models, to the cent · 1,030+ tests · code on GitHub')
   await hold(6000)
   await caption('')
   await pause(800)
