@@ -43,4 +43,5 @@
    - [x] Offering-memorandum PDFs: page picker with suggestions, tables rebuilt from text positions with unclear rows flagged, then the same mapping and totals checks as CSV/Excel, for rent rolls and T-12s; `--pages` / `--t12-pages` on the CLI. Scanned pages go to `/convert-rent-roll`
    - [x] Commercial rent roll converter (one row per tenant) with missing lease terms and starting vs current rent settled by the analyst
    - [ ] Presets for commercial rent roll layouts; annual-only T-12s
+   - [ ] Manual other income field for commercial deals without a T-12.
 6. **Deploy** to Vercel or Netlify for a public portfolio link
