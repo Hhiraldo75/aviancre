@@ -5,6 +5,7 @@ import { SAMPLE_PROPERTIES } from '../../data/sampleProperties'
 import { parseCSV } from '../csv'
 import { occupancy } from '../metrics'
 import { parseRentRoll } from '../rentRollImport'
+import { stackingPlan } from '../stacking'
 import atwellsValidation from './__fixtures__/atwells-validation.assumptions.json'
 import { defaultAssumptions, withPurchasePrice } from './defaults'
 import { assumptionsFor } from './edits'
@@ -175,6 +176,12 @@ describe('Dorrance Street Offices, the value-add office', () => {
   it('is 75% leased, with only Tidewater rolling in Year 1', () => {
     expect(occupancy(offices, AS_OF)).toBeCloseTo(0.747, 3)
     expect(leases.filter((l) => l.expirationDate < '2027-11-01').map((l) => l.tenantName)).toEqual(['Tidewater Staffing'])
+  })
+  it('puts no more space on a floor than the building has', () => {
+    const plate = offices.physical.grossBuildingSF.value / offices.physical.floors.value
+    const floors = stackingPlan(offices, AS_OF)!
+    for (const f of floors) expect(f.totalSF, `floor ${f.floor}`).toBeLessThanOrEqual(plate)
+    expect(floors.reduce((s, f) => s + f.totalSF, 0)).toBeCloseTo(offices.physical.rentableSF.value, 6)
   })
   it('has a price, like every other sample', () => {
     for (const p of SAMPLE_PROPERTIES) expect(underwritingSummary(p, AS_OF).status, p.id).toBe('ok')

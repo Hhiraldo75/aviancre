@@ -342,15 +342,15 @@ export const SAMPLE_PROPERTIES: Property[] = [
     rentRoll: {
       kind: 'commercial',
       leases: leases('sample-weybosset-commons', [
-        { tenant: 'Fieldstone Engineering', suite: '600–800', floors: [6, 7, 8], sf: 67_200, start: '2020-05-01', end: '2032-04-30', rent: 21.0, esc: pct(0.025), type: 'full-service-gross', recovery: baseYear(2020), credit: 'local', industry: 'Engineering' },
+        { tenant: 'Fieldstone Engineering', suite: '500–800', floors: [5, 6, 7, 8], sf: 67_200, start: '2020-05-01', end: '2032-04-30', rent: 21.0, esc: pct(0.025), type: 'full-service-gross', recovery: baseYear(2020), credit: 'local', industry: 'Engineering' },
         { tenant: 'Granite Row Software', suite: '900–1000', floors: [9, 10], sf: 55_000, start: '2021-10-01', end: '2031-09-30', rent: 19.75, esc: pct(0.025), type: 'full-service-gross', recovery: baseYear(2021), credit: 'local', industry: 'Technology' },
-        { tenant: 'Tidewater Staffing', suite: '200', floors: [2], sf: 29_000, start: '2022-02-01', end: '2027-01-31', rent: 20.5, esc: pct(0.03), type: 'full-service-gross', recovery: baseYear(2022), credit: 'local', industry: 'Staffing' },
-        { tenant: 'Bridgeway Counseling Associates', suite: '500', floors: [5], sf: 23_800, start: '2024-01-01', end: '2029-12-31', rent: 22.0, esc: pct(0.03), type: 'full-service-gross', recovery: baseYear(2024), credit: 'local', industry: 'Healthcare', freeRentMonths: 3, tiPerSF: 30 },
+        { tenant: 'Tidewater Staffing', suite: '350–550', floors: [3, 4, 5], sf: 29_000, start: '2022-02-01', end: '2027-01-31', rent: 20.5, esc: pct(0.03), type: 'full-service-gross', recovery: baseYear(2022), credit: 'local', industry: 'Staffing' },
+        { tenant: 'Bridgeway Counseling Associates', suite: '200', floors: [2], sf: 23_800, start: '2024-01-01', end: '2029-12-31', rent: 22.0, esc: pct(0.03), type: 'full-service-gross', recovery: baseYear(2024), credit: 'local', industry: 'Healthcare', freeRentMonths: 3, tiPerSF: 30 },
         { tenant: 'Mainline Title Co.', suite: '100', floors: [1], sf: 18_900, start: '2019-08-01', end: '2028-07-31', rent: 20.0, esc: perSF(0.5), type: 'full-service-gross', recovery: baseYear(2019), credit: 'regional', industry: 'Real estate services' },
       ]),
       vacancies: [
         vacant('sample-weybosset-commons', 0, '300–400', 33_700, 12, [3, 4]),
-        vacant('sample-weybosset-commons', 1, '550', 32_100, 15, [5]),
+        vacant('sample-weybosset-commons', 1, '650–850', 32_100, 15, [6, 7, 8]),
       ],
     },
   }),
