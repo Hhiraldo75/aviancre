@@ -445,6 +445,91 @@ async function harborType3() {
   return doc.save()
 }
 
+// ---- Quarry Lane Apartments: annual totals only, income and expenses side by side, with invented figures ----
+
+const QUARRY_INCOME: [string, number, number, number][] = [
+  ['Gross Potential Rent', 1_390_000, 1_902_000, 1_944_000],
+  ['Loss to Lease', -20_000, -31_500, -36_000],
+  ['Vacancy and Bad Debt', -64_000, -82_000, -88_200],
+  ['Rent Concessions', -18_500, -14_000, -9_800],
+  ['Total Rental Income', 1_287_500, 1_774_500, 1_810_000],
+  ['Utility Reimbursements', 40_000, 55_200, 57_600],
+  ['Garage Income', 21_000, 29_400, 30_400],
+  ['Total Other Income', 61_000, 84_600, 88_000],
+  ['Gross Revenue', 1_348_500, 1_859_100, 1_898_000],
+  ['Credit Loss Allowance', -6_500, -9_100, -10_000],
+  ['Total Effective Gross Revenue', 1_342_000, 1_850_000, 1_888_000],
+]
+const QUARRY_EXPENSES: [string, number, number, number][] = [
+  ['Maintenance and Repairs', 60_000, 84_000, 87_500],
+  ['Unit Turns', 22_000, 30_500, 31_000],
+  ['Office and Admin', 18_000, 24_600, 25_200],
+  ['Payroll', 131_000, 178_000, 183_300],
+  ['Utilities', 72_000, 99_400, 103_000],
+  ['Real Estate Taxes', 168_000, 231_000, 238_000],
+  ['Insurance', 37_000, 52_500, 56_000],
+  ['Management Fee', 40_260, 55_500, 56_640],
+  ['Total Operating Expenses', 548_260, 755_500, 780_640],
+]
+const QUARRY_NOI: [string, number, number, number] = ['NET OPERATING INCOME', 793_740, 1_094_500, 1_107_360]
+
+async function quarry() {
+  const { doc, font } = await book('Quarry Lane Apartments')
+  const draw: Draw = (page, text, x, y, size) => page.drawText(text, { x, y, size, font })
+  const right: Draw = (page, text, x, y, size) => draw(page, text, x - font.widthOfTextAtSize(text, size), y, size)
+  const page = () => doc.addPage([792, 612])
+  /** Letters drawn one by one and set apart, as some memoranda print their headings. */
+  const GAP = 0.7
+  const spacedWidth = (s: string, size: number) => [...s].reduce((w, c) => w + font.widthOfTextAtSize(c, size) + GAP, -GAP)
+  const spaced: Draw = (p, text, x, y, size) => {
+    for (const c of text) {
+      if (c !== ' ') draw(p, c, x, y, size)
+      x += font.widthOfTextAtSize(c, size) + GAP
+    }
+  }
+  const cover = page()
+  draw(cover, 'Quarry Lane Apartments', 60, 400, 28)
+  draw(cover, 'Offering memorandum (fictional sample data)', 60, 370, 12)
+
+  // A unit mix: rows of numbers like a rent roll's, under column names that aren't a rent roll's, and a line that could be a heading or a wrapped end.
+  const mix = page()
+  draw(mix, 'The Residences', 40, 560, 16)
+  ;['Style', 'Count', 'Size', 'Asking', 'Per Year'].forEach((h, k) => (k ? right(mix, h, 100 + 90 * k, 538, 9) : draw(mix, h, 40, 538, 9)))
+  ;['Alder', 'Birch', 'Cedar', 'Dogwood', 'Elm', 'Fir'].forEach((plan, i) => {
+    const y = 520 - 18 * (i < 3 ? i : i + 1)
+    draw(mix, plan, 40, y, 9)
+    ;[String(12 + i), int(610 + 95 * i), `$${int(1450 + 120 * i)}`, `$${int(17_400 + 1440 * i)}`].forEach((v, k) => right(mix, v, 190 + 90 * k, y, 9))
+    if (i === 2) draw(mix, 'Two-bedroom homes', 40, y - 18, 9)
+  })
+
+  const t12 = page()
+  spaced(t12, 'PROPERTY FINANCES', 40, 575, 8)
+  draw(t12, 'Income and Expense History (fictional sample data)', 40, 545, 16)
+  const rows = (p: PDFPage, x: number, top: number, list: [string, number, number, number][]) =>
+    list.forEach(([label, ...values], i) => {
+      draw(p, label, x, top - 18 * i, 8)
+      values.forEach((v, k) => right(p, v < 0 ? `(${int(-v)})` : int(v), x + 205 + 73 * k, top - 18 * i, 8))
+    })
+  for (const x of [30, 410]) {
+    spaced(t12, 'ACCOUNT', x, 500, 7)
+    ;['2023 (MAY-DEC)', '2024', "T12 SEP '25"].forEach((h, k) => spaced(t12, h, x + 205 + 73 * k - spacedWidth(h, 7), 500, 7))
+  }
+  rows(t12, 30, 480, QUARRY_INCOME)
+  rows(t12, 410, 480, QUARRY_EXPENSES)
+  rows(t12, 410, 308, [QUARRY_NOI])
+  draw(t12, 'Quarry Lane Apartments | Sampletown, RI', 40, 100, 8)
+  spaced(t12, 'FICTIONAL SAMPLE', 430, 100, 8)
+  spaced(t12, 'NOT AN OFFERING', 600, 100, 8)
+
+  // The same kind of statement with no T-12 column: never read as one.
+  const years = page()
+  draw(years, 'Operating Statements', 40, 570, 16)
+  draw(years, 'Line item', 40, 540, 8)
+  ;['2023', '2024', 'Pro Forma'].forEach((h, k) => right(years, h, 245 + 73 * k, 540, 8))
+  rows(years, 40, 522, [...QUARRY_INCOME, ...QUARRY_EXPENSES, QUARRY_NOI])
+  return doc.save()
+}
+
 // ---- A scan: one gray picture with bars where the text would be ----
 
 async function scanned() {
@@ -493,6 +578,7 @@ for (const [name, bytes] of [
   ['scanned-rent-roll.pdf', await scanned()],
   ['harbor-point-om.pdf', await harbor()],
   ['harbor-point-type3.pdf', await harborType3()],
+  ['quarry-lane-om.pdf', await quarry()],
 ] as const) {
   writeFileSync(`${OUT}/${name}`, bytes)
   console.log(`Wrote ${OUT}/${name} (${Math.round(bytes.length / 1024)} KB)`)

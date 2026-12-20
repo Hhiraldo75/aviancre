@@ -5,19 +5,21 @@ import { isoMonthStart } from './underwriting/timeline'
 
 /**
  * Reads a trailing-12-month operating statement (T-12) from a grid of cells:
- * one row per line item, 12 monthly columns and an optional total. Finds the
+ * one row per line item, 12 monthly columns and an optional total, or a single
+ * column labeled T-12 (TTM, trailing 12 months) with annual totals. Finds the
  * month header in Yardi "12 Month Statement", AppFolio "Twelve-Month Income
  * Statement" and plain-table layouts, maps each line to a category from its
  * label and section, and checks the result against the file's own totals.
  * The mapping screen (T12Mapping.tsx) lets the analyst change every choice.
  */
 
-export type T12Format = 'yardi' | 'appfolio' | 'generic' | 'unknown'
+export type T12Format = 'yardi' | 'appfolio' | 'generic' | 'annual' | 'unknown'
 
 export const T12_FORMAT_LABELS: Record<T12Format, string> = {
   yardi: 'Yardi 12 Month Statement',
   appfolio: 'AppFolio Twelve-Month Income Statement',
   generic: 'Table of line items × 12 months',
+  annual: 'Annual T-12 totals, no monthly detail',
   unknown: 'Unknown layout',
 }
 
@@ -37,6 +39,12 @@ export interface T12Options {
   columns?: Partial<Record<T12ColumnKey, number | null>>
   /** The first month (YYYY-MM-01), when the month headers don't give a year. */
   periodStart?: ISODate
+  /** Annual totals only: the last month (YYYY-MM-01), as the analyst confirmed it. */
+  periodEnd?: ISODate
+  /** Annual totals only: today, which a trailing period can't end after. */
+  today?: ISODate
+  /** Annual totals only: the T-12 column picked per table (0-based), when a table has several. */
+  annualColumns?: Record<number, number>
   /** Category per line, by 1-based row. */
   categories?: Record<number, T12Category>
   /** Recoverable per line, by 1-based row (commercial). */
@@ -63,8 +71,18 @@ export interface T12TotalCheck {
   match: boolean | null
 }
 
+/** A statement with annual totals only: where they are, and the end month waiting to be confirmed. */
+export interface T12Annual {
+  /** One table, or the income and expense tables printed side by side. */
+  tables: { label: number; column: number | null; choices: number[] }[]
+  /** The end month the file's label or title gives. */
+  suggestedEnd: ISODate | null
+}
+
 export interface T12Reading {
   format: T12Format
+  /** Set when the file has annual totals only. */
+  annual?: T12Annual
   /** 1-based row of the month header, or null when none was found. */
   headerRow: number | null
   /** Header cells as text, for the column dropdowns. */
@@ -151,9 +169,13 @@ export function amount(c: Cell): number | null {
 }
 
 const key = (s: string) => headerKey(s).replace(/&/g, ' and ').replace(/\s+/g, ' ')
+/** Some PDF fonts give no character for the "ff" of "Effective". */
+const withLigature = (s: string) => s.replace(/\b(e)[^a-z]?(ective)\b/gi, (_, e: string, rest: string) => `${e}${rest === 'ECTIVE' ? 'FF' : 'ff'}${rest}`)
 
-const SUBTOTAL = /^(total|subtotal|sub total)\b|net operating income|^noi\b|^net income|^net (loss|profit)|cash flow|^effective gross income|^egi\b|gross operating income|^net rental income/
-const TOTAL_INCOME = /^total (operating )?(income|revenues?|receipts)$|^effective gross income$|^egi$|^gross operating income$/
+const SUBTOTAL = /^(total|subtotal|sub total)\b|net operating income|^noi\b|^net income|^net (loss|profit)|cash flow|^effective gross (income|revenues?)|^egi\b|gross operating income|^net rental income/
+/** A subtotal when income lines come before it; on its own, the income line itself. */
+const GROSS = /^gross (potential )?(income|revenues?)$/
+const TOTAL_INCOME = /^total (operating |gross )?(income|revenues?|receipts)$|^(total )?effective gross (income|revenues?)$|^egi$|^gross operating income$|^gross (potential )?(income|revenues?)$/
 const TOTAL_EXPENSES = /^total (operating )?expenses?$/
 const NOI = /net operating income|^noi\b/
 
@@ -222,7 +244,7 @@ function categoryFor(k: string, side: T12Side, kind: T12Options['kind']): T12Cat
 }
 
 const sum = (xs: number[]) => Math.round(xs.reduce((s, x) => s + x, 0) * 100) / 100
-const lineTotal = (l: T12Line) => sum(l.months)
+const lineTotal = (l: T12Line) => l.annual ?? sum(l.months)
 const usd = (n: number) => `${n < 0 ? '−' : ''}$${Math.round(Math.abs(n)).toLocaleString('en-US')}`
 /** Totals agree to the dollar, or to 0.01% on large totals (cents rounded line by line). */
 const agrees = (x: number, y: number) => Math.abs(x - y) <= Math.max(2, Math.abs(y) * 0.0001)
@@ -311,11 +333,15 @@ export function readT12(grid: Cell[][], opts: T12Options): T12Reading {
   }
   const layout = findLayout(grid, opts)
   if (!layout) {
+    const annual = findAnnual(grid, opts)
+    if (annual) return readAnnual(grid, annual, opts, empty)
+    const unclear = grid.slice(0, HEADER_SEARCH_ROWS).flatMap((r) => (r ?? []).map(text).filter((c) => c.length < 40 && T12_TAG.test(c) && !isT12Label(c)))
     return {
       ...empty,
       blockers: [
-        `No row of 12 consecutive month headers ("Oct 2025", "10/2025", "Jan"…) in the first ${HEADER_SEARCH_ROWS} rows. ` +
-          'A T-12 needs one row per line item and one column per month.',
+        `No row of 12 consecutive month headers ("Oct 2025", "10/2025", "Jan"…) in the first ${HEADER_SEARCH_ROWS} rows, and no column of annual totals labeled T-12, TTM or trailing 12 months. ` +
+          'A T-12 needs one row per line item and one column per month, or that one column; calendar years, partial years and pro formas are not a T-12.' +
+          (unclear.length ? ` Not clearly a T-12: ${[...new Set(unclear)].slice(0, 4).map((c) => `“${c}”`).join(', ')}.` : ''),
       ],
     }
   }
@@ -355,64 +381,113 @@ export function readT12(grid: Cell[][], opts: T12Options): T12Reading {
   if (!periodStart) blockers.push('The month headers have no year. Enter the first month of the statement.')
   else if (months.some((m) => !m)) flags.push('Some month headers aren’t dates; the months are read in column order from the first month.')
 
-  // Lines.
-  const codeCol = mapping.code.column
-  const totalCol = mapping.total.column
+  const { lines, fileTotals } = readLines(grid, headerAt + 1, [{ label: labelCol!, code: mapping.code.column, first: first!, width: 12, total: mapping.total.column, rowsBefore: 0, sideAt: sidesFromTotals(grid, headerAt + 1, labelCol!) }], opts, flags)
+  const totals = checkLines(lines, fileTotals, flags, blockers)
+
+  return {
+    format,
+    headerRow: headerAt + 1,
+    columns,
+    mapping,
+    periodStart,
+    monthLabels,
+    lines,
+    fileTotals,
+    totals,
+    flags,
+    blockers,
+    name,
+    isSample,
+  }
+}
+
+/** Where a table's lines are: the label column, and its 12 months or its one annual column. */
+interface LineTable {
+  label: number
+  code: number | null
+  first: number
+  width: 12 | 1
+  total: number | null
+  /** Added to the row numbers, so the lines of a second table beside the first keep their own. */
+  rowsBefore: number
+  /** The side of a row no heading says, from the totals below it. */
+  sideAt?: (r: number) => T12Side | undefined
+}
+
+/** The lines of each table in turn, with categories, and the totals the file states. */
+function readLines(grid: Cell[][], from: number, tables: LineTable[], opts: T12Options, flags: string[]) {
   const lines: T12ReadLine[] = []
   const fileTotals: T12Statement['fileTotals'] = {}
-  let side: T12Side | null = null
-  let group: string | undefined
-  let afterNOI = false
-  for (let r = headerAt + 1; r < grid.length; r++) {
-    const row = grid[r] ?? []
-    const code = codeCol !== null ? text(row[codeCol]) : ''
-    let label = text(row[labelCol!])
-    if (!label && code && !CODE.test(code)) label = code
-    const cells = Array.from({ length: 12 }, (_, i) => amount(row[first! + i]))
-    const numbers = cells.filter((x): x is number => x !== null && Number.isFinite(x))
-    if (!numbers.length) {
-      if (!label) continue
-      // A heading: opens a section or names a group of lines.
-      const s = sectionOf(label)
-      if (s && !afterNOI) side = s
-      else if (s === 'below') side = 'below'
-      group = label
-      continue
+  const annual = tables[0].width === 1
+  for (const t of tables) {
+    let side: T12Side | null = null
+    let group: string | undefined
+    let afterNOI = false
+    let afterExpenses = false
+    for (let r = from; r < grid.length; r++) {
+      const row = grid[r] ?? []
+      const n = r + 1 + t.rowsBefore
+      const code = t.code !== null ? text(row[t.code]) : ''
+      let label = text(row[t.label])
+      if (!label && code && !CODE.test(code)) label = code
+      label = withLigature(label)
+      // A dash in a single annual column is a zero, not a heading's empty cell.
+      const cells = Array.from({ length: t.width }, (_, i) => (annual && /^[-–—]$/.test(text(row[t.first + i])) ? 0 : amount(row[t.first + i])))
+      const numbers = cells.filter((x): x is number => x !== null && Number.isFinite(x))
+      if (!numbers.length) {
+        if (!label) continue
+        if (annual && row.slice(t.label + 1, t.first).some((c) => Number.isFinite(amount(c) ?? NaN))) {
+          flags.push(`Row ${n} (“${label}”) has no T-12 amount; it is left out.`)
+          continue
+        }
+        // A heading: opens a section or names a group of lines.
+        const s = sectionOf(label)
+        if (s && !afterNOI) side = s
+        else if (s === 'below') side = 'below'
+        group = label
+        continue
+      }
+      if (cells.some((x) => Number.isNaN(x))) {
+        flags.push(`Row ${n} (“${label || code}”) has text in a month column; those months are read as 0.`)
+      }
+      const k = key(label)
+      const isSubtotal = SUBTOTAL.test(k) || (GROSS.test(k) && lines.some((l) => l.side === 'income' && !l.isSubtotal))
+      const ft = t.total !== null ? amount(row[t.total]) : null
+      const values = cells.map((x) => (x === null || Number.isNaN(x) ? 0 : x))
+      if (isSubtotal) {
+        const total = ft !== null && Number.isFinite(ft) ? ft : sum(values)
+        // The last income total above the expenses: effective gross income follows the gross revenue it is worked out from.
+        if (TOTAL_INCOME.test(k) && (fileTotals.income === undefined || !afterExpenses)) fileTotals.income = total
+        else if (TOTAL_EXPENSES.test(k) && fileTotals.expenses === undefined) fileTotals.expenses = total
+        else if (NOI.test(k) && fileTotals.noi === undefined) fileTotals.noi = total
+        if (TOTAL_EXPENSES.test(k)) afterExpenses = true
+        if (NOI.test(k)) afterNOI = true
+      }
+      const lineSide: T12Side = afterNOI && !NOI.test(k) ? 'below' : (side ?? t.sideAt?.(r) ?? (isSubtotal ? 'income' : guessSide(k)))
+      const auto = isSubtotal ? { category: 'not-used' as const, provenance: 'detected' as const } : categorize(label || code, lineSide, group, opts.kind)
+      const userCategory = opts.categories?.[n]
+      const category = userCategory ?? auto.category
+      const userRecoverable = opts.recoverable?.[n]
+      lines.push({
+        row: n,
+        ...(code && code !== label ? { code } : {}),
+        label: label || code || `Row ${n}`,
+        side: lineSide,
+        ...(annual ? { months: [], annual: values[0] } : { months: values }),
+        category,
+        recoverable: opts.kind === 'commercial' && (userRecoverable ?? RECOVERABLE_BY_DEFAULT.includes(category)),
+        provenance: userCategory ? 'user' : auto.provenance,
+        isSubtotal,
+        ...(ft !== null && Number.isFinite(ft) ? { fileTotal: ft } : {}),
+        ...(group ? { group } : {}),
+      })
     }
-    if (cells.some((x) => Number.isNaN(x))) {
-      flags.push(`Row ${r + 1} (“${label || code}”) has text in a month column; those months are read as 0.`)
-    }
-    const k = key(label)
-    const isSubtotal = SUBTOTAL.test(k)
-    const ft = totalCol !== null ? amount(row[totalCol]) : null
-    const values = cells.map((x) => (x === null || Number.isNaN(x) ? 0 : x))
-    if (isSubtotal) {
-      const t = ft !== null && Number.isFinite(ft) ? ft : sum(values)
-      if (TOTAL_INCOME.test(k) && fileTotals.income === undefined) fileTotals.income = t
-      else if (TOTAL_EXPENSES.test(k) && fileTotals.expenses === undefined) fileTotals.expenses = t
-      else if (NOI.test(k) && fileTotals.noi === undefined) fileTotals.noi = t
-      if (NOI.test(k)) afterNOI = true
-    }
-    const lineSide: T12Side = afterNOI && !NOI.test(k) ? 'below' : (side ?? (isSubtotal ? 'income' : guessSide(k)))
-    const auto = isSubtotal ? { category: 'not-used' as const, provenance: 'detected' as const } : categorize(label || code, lineSide, group, opts.kind)
-    const userCategory = opts.categories?.[r + 1]
-    const category = userCategory ?? auto.category
-    const userRecoverable = opts.recoverable?.[r + 1]
-    lines.push({
-      row: r + 1,
-      ...(code && code !== label ? { code } : {}),
-      label: label || code || `Row ${r + 1}`,
-      side: lineSide,
-      months: values,
-      category,
-      recoverable: opts.kind === 'commercial' && (userRecoverable ?? RECOVERABLE_BY_DEFAULT.includes(category)),
-      provenance: userCategory ? 'user' : auto.provenance,
-      isSubtotal,
-      ...(ft !== null && Number.isFinite(ft) ? { fileTotal: ft } : {}),
-      ...(group ? { group } : {}),
-    })
   }
+  return { lines, fileTotals }
+}
 
+/** Settles the signs, then checks the lines against the file's own totals and flags what needs a look. */
+function checkLines(lines: T12ReadLine[], fileTotals: T12Statement['fileTotals'], flags: string[], blockers: string[]): T12TotalCheck[] {
   normalizeSigns(lines, fileTotals, flags)
 
   // Row-level check: the months against the row's own Total.
@@ -454,22 +529,167 @@ export function readT12(grid: Cell[][], opts: T12Options): T12Reading {
     }
   }
   if (!lines.some((l) => !l.isSubtotal && l.side === 'expense')) blockers.push('No operating expense lines found. Check the line item column.')
+  return totals
+}
 
-  return {
-    format,
-    headerRow: headerAt + 1,
-    columns,
-    mapping,
-    periodStart,
-    monthLabels,
-    lines,
-    fileTotals,
-    totals,
-    flags,
-    blockers,
-    name,
-    isSample,
+// ---- one column of annual totals ----
+
+/** T-12, T12M, TTM or trailing 12/twelve months; PDF headings may have their letters spaced out. */
+const spaced = (s: string) => [...s].join('\\s*')
+const TAG = `(?:t\\s*[-–]?\\s*1\\s*2(?:\\s*m)?|${spaced('ttm')}|${spaced('trailing')}\\s*[-–]?\\s*(?:1\\s*2|${spaced('twelve')})(?:\\s*[-–]?\\s*${spaced('month')}(?:\\s*s)?)?)`
+const T12_TAG = new RegExp(`(?:^|[^a-z0-9])${TAG}(?![a-z0-9])`, 'i')
+const MONTH_IN_LABEL = new RegExp(`(${MONTH_NAMES.join('|')})[a-z]*\\.?,?(?:\\d{1,2}(?:st|nd|rd|th)?,)?['’/-]*((?:19|20)\\d\\d|\\d\\d)?(?!\\d)`, 'g')
+const DATE_IN_LABEL = /(\d{1,2})[/-](?:\d{1,2}[/-])?((?:19|20)\d\d|\d\d)(?!\d)/g
+
+/** The months a T-12 label names ("T-12 Oct '25", "TTM 11/2024 - 10/2025"), and what else it says. */
+function labelParts(label: string): { months: MonthCell[]; rest: string } {
+  const months: { at: number; month: MonthCell }[] = []
+  const rest = label
+    .replace(T12_TAG, ' ')
+    .toLowerCase()
+    .replace(/\s+/g, '')
+    .replace(MONTH_IN_LABEL, (_, name: string, y: string | undefined, at: number) => {
+      months.push({ at, month: { m: MONTH_NAMES.indexOf(name), ...(y ? { y: fullYear(y) } : {}) } })
+      return '#'
+    })
+    .replace(DATE_IN_LABEL, (all: string, m: string, y: string, at: number) => {
+      if (+m < 1 || +m > 12) return all
+      months.push({ at, month: { m: +m - 1, y: fullYear(y) } })
+      return '#'
+    })
+    .replace(/(19|20)\d\d|actuals?|ending|ended|through|thru|to|asof|period|[^a-z0-9%$/]/g, '')
+  return { months: months.sort((a, b) => a.at - b.at).map((x) => x.month), rest }
+}
+
+/**
+ * Whether a column heading is a T-12 and nothing else. "T-12 Adjusted",
+ * "T-12 / Unit", "T-12 Annualized" and a range that isn't 12 months are not;
+ * neither is a year or a pro forma, which never carry the tag.
+ */
+export function isT12Label(label: string): boolean {
+  if (!T12_TAG.test(label)) return false
+  const { months, rest } = labelParts(label)
+  if (rest || months.length > 2) return false
+  if (months.length < 2) return true
+  const [a, b] = months
+  if ((b.m - a.m + 12) % 12 !== 11) return false
+  return a.y === undefined || b.y === undefined || b.y * 12 + b.m - (a.y * 12 + a.m) === 11
+}
+
+/** The end month a T-12 label names, when it gives a year too. */
+function labelEnd(label: string): ISODate | null {
+  const last = labelParts(label).months.at(-1)
+  return last?.y === undefined ? null : isoMonthStart(last.y, last.m)
+}
+
+const addMonths = (d: ISODate, n: number) => isoMonthStart(Number(d.slice(0, 4)), Number(d.slice(5, 7)) - 1 + n)
+
+interface AnnualLayout extends T12Annual {
+  headerAt: number
+  /** First row of lines. */
+  from: number
+  columns: string[]
+  ends: (ISODate | null)[]
+}
+
+/**
+ * The header row with a column labeled T-12 over amounts. Each T-12 column
+ * that has its own label column to its left is a table of its own: income and
+ * expenses are often printed side by side.
+ */
+function findAnnual(grid: Cell[][], opts: T12Options): AnnualLayout | null {
+  for (let r = 0; r < Math.min(HEADER_SEARCH_ROWS, grid.length); r++) {
+    const row = (grid[r] ?? []).map((c) => text(c))
+    const next = (grid[r + 1] ?? []).map((c) => text(c))
+    const tagged = row.flatMap((c, i) => (T12_TAG.test(c) ? [i] : []))
+    if (!tagged.length) continue
+    // "T-12" with its end month on the line below.
+    const two = tagged.some((i) => next[i] && Number.isNaN(amount(next[i])))
+    const width = two ? Math.max(row.length, next.length) : row.length
+    const columns = Array.from({ length: width }, (_, i) => (two ? [row[i], next[i]].filter(Boolean).join(' ') : row[i]))
+    const from = r + (two ? 2 : 1)
+    const data = grid.slice(from)
+    const hasAmounts = (i: number) => data.filter((d) => Number.isFinite(amount(d?.[i]) ?? NaN)).length >= 3
+    const labels = (i: number) => data.filter((d) => /[a-z]/i.test(text(d?.[i])) && Number.isNaN(amount(d?.[i]))).length
+    const tables: T12Annual['tables'] = []
+    let left = 0
+    for (const i of columns.flatMap((c, i) => (isT12Label(c) && hasAmounts(i) ? [i] : []))) {
+      const own = Array.from({ length: i - left }, (_, k) => left + k).sort((a, b) => labels(b) - labels(a))[0]
+      if (own !== undefined && labels(own) >= 2) tables.push({ label: own, column: i, choices: [i] })
+      else tables.at(-1)?.choices.push(i)
+      left = i + 1
+    }
+    if (!tables.length) continue
+    tables.forEach((t, k) => {
+      const picked = opts.annualColumns?.[k]
+      if (picked !== undefined && t.choices.includes(picked)) t.column = picked
+      else if (t.choices.length > 1) t.column = null
+    })
+    const ends = tables.map((t) => (t.column === null ? null : labelEnd(columns[t.column])))
+    const title = periodFromTitle(grid.slice(0, r))
+    const named = ends.find((e) => e) ?? (title ? isoMonthStart(title.y!, title.m + 11) : null)
+    return { headerAt: r, from, columns, tables, ends, suggestedEnd: named }
   }
+  return null
+}
+
+/** The side of rows no heading gives, from the table's own totals: income down to the last income total, then expenses. */
+function sidesFromTotals(grid: Cell[][], from: number, label: number): (r: number) => T12Side | undefined {
+  const keys = grid.map((row, r) => (r < from ? '' : key(withLigature(text(row?.[label])))))
+  const expenses = keys.findIndex((k) => TOTAL_EXPENSES.test(k))
+  const income = keys.findLastIndex((k, r) => (expenses < 0 || r < expenses) && !NOI.test(k) && /^(total|gross|effective)\b.*\b(income|revenues?|receipts)$/.test(k))
+  return (r) => (income >= 0 && r <= income ? 'income' : expenses >= 0 && r <= expenses ? 'expense' : undefined)
+}
+
+function readAnnual(grid: Cell[][], a: AnnualLayout, opts: T12Options, empty: T12Reading): T12Reading {
+  const blockers: string[] = []
+  const flags: string[] = []
+  // The property, when a title names it: not "Operating Statement", nor a section heading in spaced-out letters.
+  const titles = grid.slice(0, a.headerAt).map((r) => (r ?? []).map((c) => text(c)).filter(Boolean).join(' '))
+  const rawName = titles.find((t) => t && !/\b(statements?|operating|income|financ\w*|underwriting|overview|summary|period)\b|^\S( \S)+$/i.test(t)) ?? ''
+  const base: T12Reading = {
+    ...empty,
+    format: 'annual',
+    annual: { tables: a.tables, suggestedEnd: a.suggestedEnd },
+    headerRow: a.headerAt + 1,
+    columns: a.columns,
+    name: rawName.replace(SAMPLE_SUFFIX, '').trim(),
+    isSample: titles.some((t) => SAMPLE_SUFFIX.test(t)),
+    blockers,
+    flags,
+  }
+  const unpicked = a.tables.filter((t) => t.column === null)
+  if (unpicked.length) {
+    blockers.push(`More than one T-12 column (${unpicked.flatMap((t) => t.choices.map((i) => `“${a.columns[i]}”`)).join(', ')}): choose the one to load, in the app.`)
+    return base
+  }
+  if (new Set(a.ends.filter(Boolean)).size > 1) blockers.push('The tables side by side name different T-12 periods; they can’t be one statement.')
+
+  const end = opts.periodEnd && /^\d{4}-(0[1-9]|1[0-2])-01$/.test(opts.periodEnd) ? opts.periodEnd : null
+  const month = (d: ISODate) => `${MONTH_NAMES[Number(d.slice(5, 7)) - 1].replace(/^./, (c) => c.toUpperCase())} ${d.slice(0, 4)}`
+  if (!end) blockers.push(`Confirm the last month of the T-12${a.suggestedEnd ? ` (the file suggests ${month(a.suggestedEnd)})` : ': the file doesn’t give it'}.`)
+  else if (opts.today && end.slice(0, 7) > opts.today.slice(0, 7)) blockers.push(`${month(end)} hasn’t ended: a trailing 12 months can’t end in the future.`)
+  else if (a.suggestedEnd && end !== a.suggestedEnd) flags.push(`The file suggests the T-12 ends in ${month(a.suggestedEnd)}; you confirmed ${month(end)}.`)
+  flags.push('Annual totals only: there is no monthly detail, so trends, seasonal swings and one-off months can’t be seen. Ask for the monthly statement; a broker’s T-12 may also be annualized or adjusted.')
+  if (a.tables.length > 1) flags.push(`${a.tables.length} tables side by side, read one after the other; the rows of the second are numbered on from the first.`)
+
+  const tables = a.tables.map(
+    (t, k): LineTable => ({ label: t.label, code: null, first: t.column!, width: 1, total: null, rowsBefore: k * grid.length, sideAt: sidesFromTotals(grid, a.from, t.label) }),
+  )
+  const { lines, fileTotals } = readLines(grid, a.from, tables, opts, flags)
+  const totals = checkLines(lines, fileTotals, flags, blockers)
+  // With no months to check row by row, the file's totals are the only check there is.
+  if (fileTotals.noi === undefined && (fileTotals.income === undefined || fileTotals.expenses === undefined)) {
+    blockers.push('Annual totals can only be loaded against the file’s own totals, and it states neither NOI nor both total income and total operating expenses.')
+  }
+  const off = totals.filter((t) => t.match === false)
+  if (off.length) {
+    blockers.push(
+      `The lines don’t add up to the file’s own totals: ${off.map((t) => `${t.label.toLowerCase()} ${usd(t.mapped)} vs ${usd(t.file!)}`).join('; ')}. ` +
+        'Annual totals can’t be loaded with a mismatch; set a line counted twice to “Not used”, or correct the table.',
+    )
+  }
+  return { ...base, periodStart: end && addMonths(end, -11), lines, fileTotals, totals }
 }
 
 /** A line with no section heading above it (a plain table): its side from the label. */
@@ -487,22 +707,23 @@ function normalizeSigns(lines: T12ReadLine[], totals: T12Statement['fileTotals']
   const flip = (ls: T12ReadLine[]) => {
     for (const l of ls) {
       l.months = l.months.map((x) => (x ? -x : 0))
+      if (l.annual) l.annual = -l.annual
       if (l.fileTotal !== undefined) l.fileTotal = -l.fileTotal
     }
   }
   const vacancy = lines.filter((l) => l.side === 'income' && !l.isSubtotal && l.category === 'vacancy-concessions')
-  if (vacancy.length && sum(vacancy.flatMap((l) => l.months)) > 0) {
+  if (vacancy.length && sum(vacancy.map(lineTotal)) > 0) {
     flip(vacancy)
     flags.push('Vacancy and concession lines are positive in the file; they are read as deductions from income. Check Total income below.')
   }
   const expense = lines.filter((l) => l.side === 'expense')
-  if (sum(expense.filter((l) => !l.isSubtotal).flatMap((l) => l.months)) < 0) {
+  if (sum(expense.filter((l) => !l.isSubtotal).map(lineTotal)) < 0) {
     flip(expense)
     if (totals.expenses !== undefined && totals.expenses < 0) totals.expenses = -totals.expenses
     flags.push('Expenses are negative in the file; they are read as positive costs.')
   }
   const below = lines.filter((l) => l.side === 'below' && !l.isSubtotal)
-  if (sum(below.flatMap((l) => l.months)) < 0) flip(below)
+  if (sum(below.map(lineTotal)) < 0) flip(below)
 }
 
 /** Ready to load: nothing blocks, and any totals mismatch has been acknowledged. */
@@ -519,12 +740,14 @@ export function statementFrom(r: T12Reading, meta: { fileName: string; importedA
     ...(r.name ? { name: r.name } : {}),
     isSample: r.isSample,
     periodStart: r.periodStart,
-    lines: r.lines.map(({ row, code, label, side, months, category, recoverable }) => ({
+    ...(r.annual ? { annualOnly: true as const } : {}),
+    lines: r.lines.map(({ row, code, label, side, months, annual, category, recoverable }) => ({
       row,
       ...(code ? { code } : {}),
       label,
       side,
       months,
+      ...(annual !== undefined ? { annual } : {}),
       category,
       recoverable,
     })),

@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { parsePageList } from '../src/lib/pdf/read'
 import { noSuggestionReason, scorePage, suggestPages } from '../src/lib/pdf/suggest'
 import { NO_EDITS, rebuildTable, settledRows, tableGrid, unresolved, type PdfTableKind } from '../src/lib/pdf/table'
+import { noTable } from '../src/lib/pdf/noTable'
 import type { Cell } from '../src/lib/rentRollCells'
 import { readPdfPages } from './pdfFile'
 
@@ -65,6 +66,9 @@ export async function pdfGrid(file: string, o: PdfGridOptions): Promise<Cell[][]
   console.error(`\nPages ${pages.join(', ')}: ${table.rows.filter((r) => r.role === 'data').length} rows, ${table.columns} columns${table.dropped.length ? `; ${table.dropped.length} lines left out` : ''}`)
   for (const d of other.slice(0, 12)) console.error(`  left out (${d.reason}), page ${d.page}: ${d.text.slice(0, 90)}`)
   if (other.length > 12) console.error(`  … and ${other.length - 12} more`)
+  // No use settling rows on a page that isn't the table.
+  const refusal = flagged.length ? noTable(tableGrid(table), o.kind) : null
+  if (refusal) fail(`${file}, page${pages.length === 1 ? '' : 's'} ${pages.join(', ')}: ${refusal}`)
   if (flagged.length) {
     const list = flagged.slice(0, 20).map((r) => `  - Page ${r.page}, line ${r.line} (${r.cells.filter(Boolean).slice(0, 3).join(', ')}): ${r.issues.join(' ')}`)
     const more = flagged.length > 20 ? `\n  … and ${flagged.length - 20} more` : ''

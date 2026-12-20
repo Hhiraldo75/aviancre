@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { drawPage, openPdfInBrowser } from '../../lib/pdf/browser'
 import { readPages, type PdfDocument, type PdfPage } from '../../lib/pdf/read'
+import { noTable } from '../../lib/pdf/noTable'
 import { noSuggestionReason, scorePage, suggestPages } from '../../lib/pdf/suggest'
 import { NO_EDITS, rebuildTable, settledRows, tableGrid, unresolved, type PdfEdits, type PdfTableKind, type RowDecision } from '../../lib/pdf/table'
 import type { Cell } from '../../lib/rentRollCells'
@@ -61,6 +62,9 @@ export default function PdfImport({ bytes, kind, onGrid }: { bytes: Uint8Array; 
     return checking && pages && chosen.length ? rebuildTable(chosen, kind, pages) : null
   }, [checking, pages, picked, kind])
 
+  // A page that isn't the table is refused before its rows are asked about.
+  const refusal = useMemo(() => (table ? noTable(tableGrid(table, edits), kind) : null), [table, edits, kind])
+
   if (error) return <p className="rounded-md bg-red-500/10 p-3 text-red-300">{error}</p>
   if (!pages || !doc) return <p className="text-slate-400">Reading the PDF{progress ? `: page ${progress[0]} of ${progress[1]}` : ''}…</p>
 
@@ -117,8 +121,8 @@ export default function PdfImport({ bytes, kind, onGrid }: { bytes: Uint8Array; 
     )
   }
 
-  const open = unresolved(table, edits)
-  const flagged = table.rows.filter((r) => r.issues.length)
+  const open = refusal ? [] : unresolved(table, edits)
+  const flagged = refusal ? [] : table.rows.filter((r) => r.issues.length)
   const gridRow = new Map(settledRows(table, edits).map((r, i) => [r.id, i + 1]))
   const rotated = pages.filter((p) => picked.includes(p.page) && p.rotated).map((p) => p.page)
   const decide = (id: string, d: RowDecision | '') =>
@@ -135,9 +139,11 @@ export default function PdfImport({ bytes, kind, onGrid }: { bytes: Uint8Array; 
   return (
     <div className="space-y-3">
       <p className="text-slate-300">
-        Check the table read from page{picked.length === 1 ? '' : 's'} {picked.join(', ')} against the PDF. Click a cell to correct it.{' '}
-        {flagged.length === 0 ? 'Every row read cleanly.' : `${flagged.length} row${flagged.length === 1 ? ' needs' : 's need'} a look; ${open.length} still to settle.`}
+        {refusal ? 'Read from' : 'Check the table read from'} page{picked.length === 1 ? '' : 's'} {picked.join(', ')}
+        {refusal ? '.' : ' against the PDF. Click a cell to correct it. '}
+        {refusal ? '' : flagged.length === 0 ? 'Every row read cleanly.' : `${flagged.length} row${flagged.length === 1 ? ' needs' : 's need'} a look; ${open.length} still to settle.`}
       </p>
+      {refusal && <p className="rounded-md bg-red-500/10 p-3 text-red-300">{refusal} Go back and choose other pages; if the column names were misread, correct them below.</p>}
       {rotated.length > 0 && <p className="rounded-md bg-amber-500/10 p-3 text-amber-300">Sideways text on page {rotated.join(', ')} was left out.</p>}
       <div className="max-h-[50vh] overflow-auto rounded-lg border border-slate-700">
         <table className="w-full whitespace-nowrap text-[11px]">
@@ -157,7 +163,7 @@ export default function PdfImport({ bytes, kind, onGrid }: { bytes: Uint8Array; 
               const gone = decision === 'exclude' || decision === 'above' || decision === 'below'
               return (
                 <RowLines key={r.id}>
-                  <tr className={`border-t border-slate-800 ${r.issues.length ? (pending ? 'bg-red-500/10' : 'bg-amber-500/10') : ''} ${r.role === 'header' ? 'font-semibold text-slate-100' : r.role === 'data' ? '' : 'text-slate-400'}`}>
+                  <tr className={`border-t border-slate-800 ${flagged.includes(r) ? (pending ? 'bg-red-500/10' : 'bg-amber-500/10') : ''} ${r.role === 'header' ? 'font-semibold text-slate-100' : r.role === 'data' ? '' : 'text-slate-400'}`}>
                     <td className="px-1.5 text-slate-500">{gridRow.get(r.id) ?? '–'}</td>
                     <td className="px-1.5 text-slate-500">{r.page}</td>
                     {r.cells.map((c, k) => {
@@ -177,7 +183,7 @@ export default function PdfImport({ bytes, kind, onGrid }: { bytes: Uint8Array; 
                       )
                     })}
                   </tr>
-                  {r.issues.length > 0 && (
+                  {flagged.includes(r) && (
                     <tr className={pending ? 'bg-red-500/10' : 'bg-amber-500/10'}>
                       <td />
                       <td />
@@ -228,8 +234,8 @@ export default function PdfImport({ bytes, kind, onGrid }: { bytes: Uint8Array; 
         <button type="button" className={BUTTON} onClick={() => setChecking(false)}>
           ← Back to pages
         </button>
-        <button type="button" className={PRIMARY} disabled={open.length > 0} onClick={() => onGrid(tableGrid(table, edits))}>
-          {open.length ? `Settle ${open.length} row${open.length === 1 ? '' : 's'} first` : 'Use this table'}
+        <button type="button" className={PRIMARY} disabled={refusal !== null || open.length > 0} onClick={() => onGrid(tableGrid(table, edits))}>
+          {refusal ? `No ${what} here` : open.length ? `Settle ${open.length} row${open.length === 1 ? '' : 's'} first` : 'Use this table'}
         </button>
       </div>
     </div>

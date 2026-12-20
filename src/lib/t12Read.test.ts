@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import fernhillT12 from '../../docs/samples/fernhill-commons-t12.csv?raw'
 import { parseCSV } from './csv'
 import type { Cell } from './rentRollCells'
-import { amount, categorize, parseMonth, readT12, statementFrom, t12ReadyToLoad } from './t12Read'
+import { amount, categorize, isT12Label, parseMonth, readT12, statementFrom, t12ReadyToLoad } from './t12Read'
 
 const MONTHS = ['Oct 2025', 'Nov 2025', 'Dec 2025', 'Jan 2026', 'Feb 2026', 'Mar 2026', 'Apr 2026', 'May 2026', 'Jun 2026', 'Jul 2026', 'Aug 2026', 'Sep 2026']
 const grid = parseCSV(fernhillT12)
@@ -210,5 +210,102 @@ describe('categorize', () => {
     expect(categorize('Line 7', 'income', 'OTHER INCOME', 'multifamily')).toEqual({ category: 'other-income', provenance: 'detected' })
     expect(categorize('Line 7', 'expense', undefined, 'multifamily')).toEqual({ category: 'other-opex', provenance: 'section' })
     expect(categorize('Line 7', 'below', undefined, 'multifamily')).toEqual({ category: 'capex', provenance: 'section' })
+  })
+})
+
+describe('annual totals only', () => {
+  const ROWS: [string, number, number][] = [
+    ['Market Rent', 900, 1_000],
+    ['Vacancy', -40, -50],
+    ['Total Rental Income', 860, 950],
+    ['Parking', 20, 30],
+    ['Gross Revenue', 880, 980],
+    ['Credit Loss', -8, -10],
+    ['Total E\0ective Gross Revenue', 872, 970],
+    ['Real Estate Taxes', 100, 110],
+    ['Insurance', 40, 45],
+    ['Total Operating Expenses', 140, 155],
+    ['Net Operating Income', 732, 815],
+  ]
+  const annual = (header: string[], rows: Cell[][] = ROWS) => [['Elm Court'], header, ...rows] as Cell[][]
+  const at = (header: string[], opts = {}, rows?: Cell[][]) => readT12(annual(header, rows), { kind: 'multifamily', periodEnd: '2025-10-01', ...opts })
+
+  it('accepts only a column labeled T-12, TTM or trailing 12 months', () => {
+    for (const x of ['T-12', 'T12', 'T 12', 'TTM', 'T12M', 'T-12 Actual', 'Trailing 12 Months', 'Trailing Twelve Months', 'TTM Oct 2025', 'T-12 (10/31/2025)', 'T 1 2 O C T . ’ 2 5', 'T-12 Nov 2024 - Oct 2025', 'T-12 ending October 31, 2025', '2025 T-12']) {
+      expect([x, isT12Label(x)]).toEqual([x, true])
+    }
+    for (const x of ['2024', '2025 YTD', '2023 (May-Dec)', 'Pro Forma', 'Year 1', 'Budget', 'T-12 Adjusted', 'T-12 Annualized', 'T-12 / Unit', 'T-12 %', 'T-3', 'T-120', 'T-12 Pro Forma', 'T-12 Jan 2025 - Oct 2025', 'Trailing 3 Months', 'Annual']) {
+      expect([x, isT12Label(x)]).toEqual([x, false])
+    }
+    for (const x of ['2025', 'Pro Forma', 'T-12 Annualized']) {
+      const r = at(['Line item', '2024', x])
+      expect([r.format, r.lines]).toEqual(['unknown', []])
+      expect(t12ReadyToLoad(r, true)).toBe(false)
+    }
+    expect(at(['Line item', '2024', 'T-12 Annualized']).blockers[0]).toMatch(/Not clearly a T-12: “T-12 Annualized”/)
+  })
+
+  it('reads that column and nothing else, keeping annual totals annual', () => {
+    const r = at(['Line item', '2024', 'T-12 Oct 2025'])
+    expect(r).toMatchObject({ format: 'annual', blockers: [], periodStart: '2024-11-01', name: 'Elm Court' })
+    expect(r.totals.map((t) => [t.mapped, t.match])).toEqual([
+      [970, true],
+      [155, true],
+      [815, true],
+    ])
+    expect(t12ReadyToLoad(r, false)).toBe(true)
+    const s = statementFrom(r, { fileName: 'a.csv', importedAt: '2025-12-01' })
+    expect(s.annualOnly).toBe(true)
+    expect(s.lines[0]).toEqual({ row: 3, label: 'Market Rent', side: 'income', months: [], annual: 1_000, category: 'rental-income', recoverable: false })
+    expect(r.lines[6].label).toBe('Total Effective Gross Revenue')
+  })
+
+  it('counts Gross Revenue as a subtotal, and effective gross revenue as the total', () => {
+    const r = at(['Line item', '2024', 'T-12'])
+    expect(line('Gross Revenue', r)).toMatchObject({ isSubtotal: true, category: 'not-used' })
+    expect(r.fileTotals).toEqual({ income: 970, expenses: 155, noi: 815 })
+  })
+
+  it('takes the end month only once confirmed, and never from a label without a year', () => {
+    const open = (header: string) => at(['Line item', '2024', header], { periodEnd: undefined })
+    expect(open('T-12 Oct 2025').annual?.suggestedEnd).toBe('2025-10-01')
+    expect(open('T-12 Oct 2025').periodStart).toBeNull()
+    expect(t12ReadyToLoad(open('T-12 Oct 2025'), true)).toBe(false)
+    expect(open('T-12 Oct').annual?.suggestedEnd).toBeNull()
+    expect(open('T-12').blockers).toEqual(['Confirm the last month of the T-12: the file doesn’t give it.'])
+    expect(at(['Line item', '2024', 'T-12 Sep 2025']).flags.join(' ')).toMatch(/suggests the T-12 ends in Sep 2025; you confirmed Oct 2025/)
+    expect(at(['Line item', '2024', 'T-12'], { today: '2025-09-30' }).blockers).toEqual([expect.stringMatching(/Oct 2025 hasn’t ended/)])
+  })
+
+  it('never loads on a mismatch, or without the file’s own totals', () => {
+    const off = at(['Line item', '2024', 'T-12'], {}, ROWS.map((r) => (r[0] === 'Insurance' ? ['Insurance', 40, 60] : r)))
+    expect(off.blockers).toEqual([expect.stringMatching(/total operating expenses \$170 vs \$155/)])
+    expect(t12ReadyToLoad(off, true)).toBe(false)
+    const none = at(['Line item', '2024', 'T-12'], {}, ROWS.filter((r) => !/^(Total|Net|Gross)/.test(r[0])))
+    expect(none.blockers).toEqual([expect.stringMatching(/only be loaded against the file’s own totals/)])
+  })
+
+  it('asks which T-12 column when there are two', () => {
+    const rows = ROWS.map(([l, a, b]) => [l, a, b, b])
+    const r = at(['Line item', '2024', 'T-12 Sep 2025', 'T-12 Oct 2025'], {}, rows)
+    expect([r.annual?.tables, r.blockers.length]).toEqual([[{ label: 0, column: null, choices: [2, 3] }], 1])
+    expect(at(['Line item', '2024', 'T-12 Sep 2025', 'T-12 Oct 2025'], { annualColumns: { 0: 3 } }, rows).blockers).toEqual([])
+  })
+})
+
+describe('totals named for gross revenue, monthly', () => {
+  it('counts each line once', () => {
+    const rows: Cell[][] = [
+      ['Line item', ...MONTHS],
+      ['Rent', ...flat(1_000)],
+      ['Parking', ...flat(50)],
+      ['Gross Revenue', ...flat(1_050)],
+      ['Vacancy', ...flat(-50)],
+      ['Total Effective Gross Revenue', ...flat(1_000)],
+      ['Insurance', ...flat(100)],
+      ['Total Expenses', ...flat(100)],
+    ]
+    const r = readT12(rows, { kind: 'multifamily' })
+    expect(r.totals.map((t) => t.match)).toEqual([true, true, null])
   })
 })

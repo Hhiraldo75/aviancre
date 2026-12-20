@@ -111,6 +111,16 @@ describe('attaching and saving', () => {
     expect(parseT12File({ ...file, version: 2 }, fernhill.id)).toEqual({ error: 'Unsupported T-12 file version 2.' })
     expect(parseT12File({ format: 'x' }, fernhill.id)).toEqual({ error: 'Not an AVIANCRE T-12 file.' })
   })
+  it('saves annual totals as annual, with no months', () => {
+    const { months: _, ...first } = T12.lines[0]
+    const annual = { ...T12, annualOnly: true as const, lines: [{ ...first, months: [], annual: 2_262_000 }] }
+    expect(categoryTotals(annual)['rental-income']).toBe(2_262_000)
+    expect(periodLabel(annual)).toBe('Oct 2025 – Sep 2026, annual totals, no monthly detail')
+    expect(parseT12File(JSON.parse(JSON.stringify(t12File(fernhill.id, annual))), fernhill.id)).toEqual({ statement: annual })
+    expect(isT12Statement({ ...annual, annualOnly: undefined })).toBe(false)
+    expect(isT12Statement({ ...annual, lines: [{ ...annual.lines[0], months: T12.lines[0].months }] })).toBe(false)
+    expect(isT12Statement({ ...annual, lines: T12.lines })).toBe(false)
+  })
   it('rejects a damaged statement', () => {
     expect(isT12Statement(T12)).toBe(true)
     expect(isT12Statement({ ...T12, lines: [{ ...T12.lines[0], months: [1, 2] }] })).toBe(false)

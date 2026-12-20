@@ -42,7 +42,7 @@ export const OPEX_CATEGORIES: T12Category[] = [
 export const INCOME_CATEGORIES: T12Category[] = ['rental-income', 'vacancy-concessions', 'other-income', 'recoveries']
 
 const round2 = (x: number) => Math.round(x * 100) / 100
-export const lineTotal = (l: T12Line) => round2(l.months.reduce((s, x) => s + x, 0))
+export const lineTotal = (l: T12Line) => round2(l.annual ?? l.months.reduce((s, x) => s + x, 0))
 
 /** T-12 totals by category, as mapped. */
 export function categoryTotals(s: T12Statement): Record<T12Category, number> {
@@ -80,8 +80,13 @@ export function t12Summary(s: T12Statement): T12Summary {
   }
 }
 
+export const NO_MONTHLY_DETAIL = 'annual totals, no monthly detail'
+
+/** "Oct 2025 – Sep 2026", marked when the statement has annual totals only. */
+export const periodLabel = (s: T12Statement) => `${periodRange(s)}${s.annualOnly ? `, ${NO_MONTHLY_DETAIL}` : ''}`
+
 /** "Oct 2025 – Sep 2026" */
-export function periodLabel(s: T12Statement): string {
+export function periodRange(s: T12Statement): string {
   const [y, m] = s.periodStart.split('-').map(Number)
   const end = `${y + (m === 1 ? 0 : 1)}-${String(m === 1 ? 12 : m - 1).padStart(2, '0')}-01`
   return `${fmt.monthYear(s.periodStart)} – ${fmt.monthYear(end)}`
@@ -180,6 +185,7 @@ export function isT12Statement(x: unknown): x is T12Statement {
     typeof x.periodStart === 'string' &&
     /^\d{4}-\d{2}-01$/.test(x.periodStart) &&
     isObject(x.fileTotals) &&
+    (x.annualOnly === undefined || x.annualOnly === true) &&
     Array.isArray(x.lines) &&
     x.lines.every(
       (l: unknown) =>
@@ -190,7 +196,7 @@ export function isT12Statement(x: unknown): x is T12Statement {
         CATEGORY_KEYS.has(l.category as string) &&
         typeof l.recoverable === 'boolean' &&
         Array.isArray(l.months) &&
-        l.months.length === 12 &&
+        (x.annualOnly ? l.months.length === 0 && typeof l.annual === 'number' && Number.isFinite(l.annual) : l.months.length === 12 && l.annual === undefined) &&
         l.months.every((m: unknown) => typeof m === 'number' && Number.isFinite(m)),
     )
   )

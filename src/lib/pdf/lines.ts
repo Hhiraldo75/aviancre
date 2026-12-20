@@ -27,7 +27,8 @@ const VALUE_GAP = 0.2
 /** Splits runs pdf.js merged: on two or more spaces, and between numbers ("1,234 (2,345)"). Positions inside a run are by character count. */
 function split(item: PdfText): PdfText[] {
   const tokens = item.text.trim().split(/\s+/)
-  const numbers = tokens.length > 1 && tokens.every((t) => isValue(t) && /\d/.test(t))
+  // "2 0 2 4" is a heading's year with its digits set apart, not four numbers.
+  const numbers = tokens.length > 1 && !/^(1 9|2 0) \d \d$/.test(tokens.join(' ')) && tokens.every((t) => isValue(t) && /\d/.test(t))
   const pattern = numbers ? /\S+/g : /\S+(?:\s\S+)*/g
   const per = (item.x2 - item.x) / Math.max(1, item.text.length)
   return [...item.text.matchAll(pattern)].map((m) => ({ ...item, text: m[0], x: item.x + m.index * per, x2: item.x + (m.index + m[0].length) * per }))

@@ -1,5 +1,5 @@
 import type { Cell } from '../rentRollCells'
-import { parseMonth } from '../t12Read'
+import { isT12Label, parseMonth } from '../t12Read'
 import { isDateText, isValue, lineText, pageLines, valueCount, type Fragment, type Line } from './lines'
 import type { PdfPage } from './read'
 
@@ -67,6 +67,9 @@ const isYear = (s: string) => /^(19|20)\d\d$/.test(s)
 function isLabels(l: Line): boolean {
   const months = l.fragments.filter((f) => parseMonth(f.text)).length
   if (months >= 6) return true
+  // "Line item | 2024 | T-12": years among labels, when there are two or a T-12 says what they are.
+  const years = l.fragments.filter((f) => isYear(f.text)).length
+  if (years && l.fragments.every((f) => isYear(f.text) || !isValue(f.text)) && (years >= 2 || l.fragments.some((f) => isT12Label(f.text)))) return true
   return l.fragments.every((f) => !isValue(f.text)) || (l.fragments.length > 1 && l.fragments.every((f) => isYear(f.text)))
 }
 
@@ -265,6 +268,17 @@ function stripMargins(page: PdfPage, lines: Line[], document: Map<number, Line[]
   })
 }
 
+/** Takes off lines of words well below the last row of amounts: a footer in spaced-out letters has as many pieces as a row, and would run columns together. */
+function withoutFooter(body: Line[], drop: (l: Line, reason: string) => void): Line[] {
+  const last = body.findLastIndex((l) => isRow(l) && valueCount(l) > 0)
+  if (last < 0) return body
+  const pitch = rowPitch([body], 1.6 * body[last].size)
+  const from = body.findIndex((l, i) => i > last && l.y - body[i - 1].y > 2 * pitch)
+  if (from < 0) return body
+  for (const l of body.slice(from)) drop(l, 'below the table')
+  return body.slice(0, from)
+}
+
 /** `document`: every page of the PDF, which shows what is a running header or footer. */
 export function rebuildTable(pages: PdfPage[], kind: PdfTableKind, document: PdfPage[] = pages): PdfTable {
   const rows: PdfRow[] = []
@@ -277,7 +291,7 @@ export function rebuildTable(pages: PdfPage[], kind: PdfTableKind, document: Pdf
   const chosen = new Set(pages.map((p) => p.page))
   const all = new Map(document.map((p) => [p.page, pageLines(p)]))
   const lines = pages.map((p) => stripMargins(p, pageLines(p), all, chosen, drop))
-  const parts = lines.map(findHeader)
+  const parts = lines.map(findHeader).map((p) => ({ ...p, body: withoutFooter(p.body, drop) }))
   const first = parts.findIndex((p) => p.header.length)
   if (first < 0) {
     // No table: every line as text, so the readers can say what is missing.

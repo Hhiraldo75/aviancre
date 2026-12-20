@@ -62,7 +62,7 @@ A rent roll that isn't one of the public samples in `docs/samples/` is a **priva
 
 ## T-12s
 
-1. Try the engine first: `npm run underwrite -- <property id> --t12 <file> [--t12-pages 15-16]`. If it reads, report its T-12 check and stop. If the statement has annual totals only, stop: say a T-12 needs 12 monthly columns. Never spread a total over months.
+1. Try the engine first: `npm run underwrite -- <property id> --t12 <file> [--t12-pages 15-16]`. If it reads, report its T-12 check and stop. If the statement has annual totals only, the engine reads just a column labeled T-12, TTM or trailing 12 months: ask the user to confirm its last month and pass `--t12-end YYYY-MM`. With no such column, stop: calendar years, partial years and pro formas are not a T-12. Never spread a total over months.
 2. Otherwise read the pages as above (same privacy question) and write `<file name>-t12.csv` in `private-deals/`, in exactly the layout of `docs/samples/fernhill-commons-t12.csv`: title rows, then `Account,Description,` the 12 months (`Oct 2025`…) and `Total`, with the statement's own section headings, subtotals and NOI rows in its order. Copy the signs as printed. A cell you can't read stays blank and is listed.
 3. Check it: run the same command with `--t12 <the csv>`. It compares the lines with the statement's Total income, Total operating expenses and NOI, and stops on a mismatch; its notes list rows whose months don't add up to their Total. Fix misread digits against the page; never change a figure to make a total work.
 4. Reply with the path, those three totals against the file's, every row note, and every blank.

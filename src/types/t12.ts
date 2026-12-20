@@ -36,9 +36,12 @@ export interface T12Line {
   side: T12Side
   /**
    * The 12 monthly amounts, signed so income is positive, revenue deductions
-   * (vacancy, concessions) negative and expenses positive.
+   * (vacancy, concessions) negative and expenses positive. Empty when the
+   * statement has annual totals only: they are never spread over months.
    */
   months: number[]
+  /** The 12-month total, signed like `months`, when the statement has annual totals only. */
+  annual?: number
   category: T12Category
   /** Commercial only: tenants reimburse this line under their recovery terms. */
   recoverable: boolean
@@ -53,6 +56,8 @@ export interface T12Statement {
   isSample: boolean
   /** The 1st of the statement's first month. */
   periodStart: ISODate
+  /** The file gives one trailing-12-month total per line and no monthly detail. Absent on a monthly statement. */
+  annualOnly?: true
   /** Every line with amounts, including subtotals and lines mapped as not used. */
   lines: T12Line[]
   /** Totals the file states about itself, signed like the lines. */

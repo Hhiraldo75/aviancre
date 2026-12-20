@@ -4,6 +4,7 @@ import { SAMPLE_PROPERTIES } from '../src/data/sampleProperties'
 import { parseCSV } from '../src/lib/csv'
 import { parsePageList, type PdfPage } from '../src/lib/pdf/read'
 import { noSuggestionReason, scorePage, suggestPages } from '../src/lib/pdf/suggest'
+import { noTable } from '../src/lib/pdf/noTable'
 import { NO_EDITS, rebuildTable, tableGrid, unresolved, type PdfTableKind } from '../src/lib/pdf/table'
 import { commercialGrid, commercialMismatches, convertCommercial } from '../src/lib/rentRollCommercial'
 import { conversionGrid, convertRentRoll, detectLayout, totalsMismatches } from '../src/lib/rentRollConvert'
@@ -18,12 +19,13 @@ import { readPdfPages } from './pdfFile'
 
 const AS_OF = '2026-10-04'
 const read = (file: string) => readPdfPages(new Uint8Array(readFileSync(`docs/samples/${file}`)))
-const [fernhill, atwells, scanned, harbor, harborType3] = await Promise.all([
+const [fernhill, atwells, scanned, harbor, harborType3, quarry] = await Promise.all([
   read('fernhill-commons-om.pdf'),
   read('atwells-retail-row-om.pdf'),
   read('scanned-rent-roll.pdf'),
   read('harbor-point-om.pdf'),
   read('harbor-point-type3.pdf'),
+  read('quarry-lane-om.pdf'),
 ])
 const suggest = (pages: PdfPage[], kind: PdfTableKind) => suggestPages(pages.map(scorePage), kind)
 const table = (pages: PdfPage[], kind: PdfTableKind) => {
@@ -52,7 +54,7 @@ describe('page suggestions', () => {
     expect(scores[0].scanned).toBe(true)
     expect(suggestPages(scores, 'rent-roll')).toEqual([])
     expect(noSuggestionReason(scores, 'rent-roll')).toMatch(/scanned image.*\/convert-rent-roll/)
-    expect(noSuggestionReason([scorePage(fernhill[8])], 't12')).toMatch(/annual totals only.*12 monthly columns/)
+    expect(noSuggestionReason([scorePage(quarry[3])], 't12')).toMatch(/annual totals only, none labeled T-12.*12 monthly columns/)
   })
 
   it('reads page lists', () => {
@@ -185,5 +187,62 @@ describe('the Harbor Point rent roll: layouts from real memoranda', () => {
     const type3 = table(harborType3, 'rent-roll')
     expect(unresolved(type3, NO_EDITS)).toEqual([])
     expect(tableGrid(type3)).toEqual(tableGrid(t))
+  })
+})
+
+describe('the Quarry Lane statement: annual totals only, income and expenses side by side', () => {
+  const t = table(quarry, 't12')
+  const grid = tableGrid(t)
+  const options12 = { kind: 'multifamily', periodEnd: '2025-09-01', today: AS_OF } as const
+
+  it('suggests the page with a T-12 column, never the one with years and a pro forma', () => {
+    expect(suggest(quarry, 't12')).toEqual([3])
+    expect(suggest([quarry[0], quarry[1], quarry[3]], 't12')).toEqual([])
+    expect(readT12(tableGrid(rebuildTable([quarry[3]], 't12', quarry)), options12).blockers[0]).toMatch(/calendar years, partial years and pro formas are not a T-12/)
+  })
+
+  it('still prefers monthly pages where the file has both', () => {
+    expect(scorePage(fernhill[8])).toMatchObject({ annualOnly: false })
+    expect(scorePage(fernhill[8]).t12Annual).toBeGreaterThan(0)
+    expect(suggest(fernhill, 't12')).toEqual([7, 8])
+  })
+
+  it('rebuilds both halves, leaving out a footer in spaced-out letters', () => {
+    expect(unresolved(t, NO_EDITS)).toEqual([])
+    expect(t.columns).toBe(8)
+    expect(t.dropped.map((d) => d.reason)).toEqual(['below the table'])
+  })
+
+  it('reads only the T-12 column of each half, against the statement’s own totals', () => {
+    const r = readT12(grid, options12)
+    expect(r.annual).toEqual({ tables: [{ label: 0, column: 3, choices: [3] }, { label: 4, column: 7, choices: [7] }], suggestedEnd: '2025-09-01' })
+    expect([r.blockers, r.periodStart, r.name, r.isSample]).toEqual([[], '2024-10-01', '', true])
+    expect(r.totals.map((x) => [x.mapped, x.file, x.match])).toEqual([
+      [1_888_000, 1_888_000, true],
+      [780_640, 780_640, true],
+      [1_107_360, 1_107_360, true],
+    ])
+    expect(r.lines.every((l) => l.months.length === 0)).toBe(true)
+    expect(r.lines.find((l) => l.label === 'Real Estate Taxes')).toMatchObject({ side: 'expense', annual: 238_000, category: 'property-taxes' })
+  })
+
+  it('waits for the end month to be confirmed, suggesting the label’s', () => {
+    expect(readT12(grid, { kind: 'multifamily' }).blockers).toEqual(['Confirm the last month of the T-12 (the file suggests Sep 2025).'])
+  })
+
+  it('underwrites from the annual totals, marked as having no monthly detail', () => {
+    const property = SAMPLE_PROPERTIES.find((p) => p.id === 'sample-fernhill-commons')!
+    const r = underwrite(withT12(property, statementFrom(readT12(grid, options12), { fileName: 't12', importedAt: AS_OF })), AS_OF)
+    const taxes = r.assumptions.operating.expenses.find((e) => e.t12Category === 'property-taxes')!
+    expect(taxes.annualAmount.sourceName).toContain('Oct 2024 – Sep 2025, annual totals, no monthly detail')
+    expect(taxes.annualAmount.value).toBeGreaterThan(238_000)
+  })
+
+  it('refuses a page with no rent roll header, whatever rows on it are unclear', () => {
+    const mix = rebuildTable([quarry[1]], 'rent-roll', quarry)
+    expect(unresolved(mix, NO_EDITS)).toHaveLength(1)
+    expect(noTable(tableGrid(mix), 'rent-roll')).toMatch(/No rent roll header row found/)
+    expect(noTable(grid, 't12')).toBeNull()
+    expect(noTable(tableGrid(table(harbor, 'rent-roll')), 'rent-roll')).toBeNull()
   })
 })

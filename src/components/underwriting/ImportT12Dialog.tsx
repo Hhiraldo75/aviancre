@@ -46,7 +46,9 @@ export default function ImportT12Dialog({ property: p, file, onClose }: { proper
   const [state, setState] = useState<FileState>({ status: 'reading' })
   const [pdf, setPdf] = useState<Uint8Array | null>(null)
   const kind = p.rentRoll.kind
-  const [options, setOptionsRaw] = useState<T12Options>({ kind })
+  const [options, setOptionsRaw] = useState<T12Options>({ kind, today: todayISO() })
+  /** Annual totals only: the last month as typed ("YYYY-MM"), before it is confirmed. */
+  const [endDraft, setEndDraft] = useState<string | null>(null)
   const [mismatchOK, setMismatchOK] = useState(false)
   const setOptions = (update: (o: T12Options) => T12Options) => {
     setOptionsRaw(update)
@@ -82,7 +84,8 @@ export default function ImportT12Dialog({ property: p, file, onClose }: { proper
   // Another table from the PDF has other rows, so choices made by row number no longer apply.
   const takeGrid = useCallback(
     (grid: Cell[][]) => {
-      setOptionsRaw({ kind })
+      setOptionsRaw({ kind, today: todayISO() })
+      setEndDraft(null)
       setMismatchOK(false)
       setState({ status: 'read', grid })
     },
@@ -90,6 +93,7 @@ export default function ImportT12Dialog({ property: p, file, onClose }: { proper
   )
 
   const r = useMemo(() => (state.status === 'read' ? readT12(state.grid, options) : null), [state, options])
+  const end = (options.periodEnd ?? endDraft ?? r?.annual?.suggestedEnd ?? '').slice(0, 7)
   const ready = r !== null && t12ReadyToLoad(r, mismatchOK)
   const mismatches = r?.totals.filter((t) => t.match === false) ?? []
 
@@ -137,14 +141,69 @@ export default function ImportT12Dialog({ property: p, file, onClose }: { proper
             <>
               <div className="flex flex-wrap items-center gap-2">
                 <span className="rounded bg-blue-500/15 px-2 py-0.5 font-semibold text-blue-300">{T12_FORMAT_LABELS[r.format]}</span>
-                {r.headerRow !== null && <span className="text-slate-400">month header on row {r.headerRow}</span>}
+                {r.headerRow !== null && <span className="text-slate-400">{r.annual ? '' : 'month '}header on row {r.headerRow}</span>}
                 {r.periodStart && <span className="text-slate-400">· first month {fmt.monthYear(r.periodStart)}</span>}
                 {r.isSample && <span className="rounded bg-amber-500/15 px-2 py-0.5 text-amber-300">Fictional sample data</span>}
               </div>
 
               <Notes title={`${r.blockers.length} to fix before loading`} items={r.blockers} tone="error" />
 
-              {r.columns.length > 0 && (
+              {r.annual && (
+                <Section title="Period" hint="Annual totals have no month headers, so check the last month in the document and confirm it. It sets how far the T-12 is grown to Year 1.">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label className="flex items-center gap-2">
+                      <span className="shrink-0 text-slate-300">Last month of the T-12</span>
+                      <input
+                        type="month"
+                        className={input}
+                        value={end}
+                        onChange={(e) => {
+                          setEndDraft(e.target.value)
+                          setOptions((o) => ({ ...o, periodEnd: undefined }))
+                        }}
+                      />
+                    </label>
+                    {options.periodEnd ? (
+                      <span className="font-semibold text-emerald-300">✓ confirmed{r.periodStart ? `: ${fmt.monthYear(r.periodStart)} – ${fmt.monthYear(options.periodEnd)}` : ''}</span>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={!/^\d{4}-\d{2}$/.test(end)}
+                        onClick={() => setOptions((o) => ({ ...o, periodEnd: `${end}-01` }))}
+                        className="rounded bg-blue-600 px-2.5 py-1 font-semibold text-white hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        Confirm
+                      </button>
+                    )}
+                    {!options.periodEnd && endDraft === null && r.annual.suggestedEnd && <span className="text-slate-400">suggested by the file</span>}
+                  </div>
+                  {r.annual.tables.map((t, k) =>
+                    t.choices.length > 1 ? (
+                      <label key={k} className="mt-2 flex items-center gap-2">
+                        <span className="shrink-0 text-slate-300">T-12 column{r.annual!.tables.length > 1 ? `, table ${k + 1}` : ''}</span>
+                        <select
+                          className={input}
+                          value={t.column ?? ''}
+                          onChange={(e) => {
+                            const picked = Number(e.target.value)
+                            setEndDraft(null)
+                            setOptions((o) => ({ ...o, periodEnd: undefined, annualColumns: { ...o.annualColumns, [k]: picked } }))
+                          }}
+                        >
+                          {t.column === null && <option value="">Choose…</option>}
+                          {t.choices.map((i) => (
+                            <option key={i} value={i}>
+                              {columnLetter(i)} · {r.columns[i]}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    ) : null,
+                  )}
+                </Section>
+              )}
+
+              {!r.annual && r.columns.length > 0 && (
                 <Section title="Columns" hint="Change any column picked. The 12 months are read from the first month on.">
                   <div className="grid gap-x-4 gap-y-1.5 sm:grid-cols-2">
                     {(Object.keys(T12_COLUMN_LABELS) as T12ColumnKey[]).map((k) => (
@@ -205,7 +264,7 @@ export default function ImportT12Dialog({ property: p, file, onClose }: { proper
                       ))}
                     </tbody>
                   </table>
-                  {mismatches.length > 0 && (
+                  {mismatches.length > 0 && !r.annual && (
                     <label className="mt-2 flex items-start gap-2 rounded-md bg-red-500/10 p-2 text-red-200">
                       <input type="checkbox" checked={mismatchOK} onChange={(e) => setMismatchOK(e.target.checked)} className="mt-0.5" />
                       <span>
@@ -286,7 +345,7 @@ export default function ImportT12Dialog({ property: p, file, onClose }: { proper
 
           <p className="text-[10px] leading-snug text-slate-500">
             One row per line item, one column per month (12 consecutive months), an optional Total column; {RENT_ROLL_EXTENSIONS.join(' or ')}, or the pages of a PDF. Yardi and AppFolio
-            12-month statements and plain tables are recognized. T-12 values are marked ACT; the management fee stays the model’s % of EGI.
+            12-month statements and plain tables are recognized. Without monthly columns, only a column labeled T-12, TTM or trailing 12 months is read, as annual totals. T-12 values are marked ACT; the management fee stays the model’s % of EGI.
           </p>
         </div>
 

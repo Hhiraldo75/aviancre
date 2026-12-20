@@ -1,4 +1,4 @@
-import { parseMonth } from '../t12Read'
+import { isT12Label, parseMonth } from '../t12Read'
 import { isValue, lineText, pageLines, valueCount } from './lines'
 import type { PdfPage } from './read'
 import type { PdfTableKind } from './table'
@@ -15,7 +15,9 @@ export interface PageScore {
   /** 0 to 1. */
   rentRoll: number
   t12: number
-  /** An operating statement with totals but no monthly columns, which the T-12 import can't use. */
+  /** 0 to 1: an operating statement with no monthly columns but a column of totals labeled T-12. Suggested only when no page is monthly. */
+  t12Annual: number
+  /** An operating statement with neither monthly columns nor a T-12 column, which the T-12 import can't use. */
   annualOnly: boolean
   /** First words of the page, for a list without thumbnails. */
   preview: string
@@ -69,13 +71,16 @@ export function scorePage(page: PdfPage): PageScore {
   const t12Words = share(T12_WORDS)
   const years = Math.max(0, ...lines.map((l) => l.fragments.filter((f) => YEAR_COLUMN.test(f.text)).length))
   const monthly = months >= 12 || (wide >= 3 && years < 3)
+  const statement = !monthly && t12Words >= 0.5 && lines.filter((l) => valueCount(l) >= 1 && l.fragments.length >= 2).length >= 6
+  const t12Column = lines.some((l) => l.fragments.length >= 2 && l.fragments.some((f) => isT12Label(f.text)))
   const leases = LEASE_WORDS.some((w) => w.test(lower))
   return {
     page: page.page,
     scanned: page.scanned,
     rentRoll: table && !monthly && years < 3 && (leases || !OTHER_TABLES.test(lower)) ? table + 0.5 * Math.min(1, share(RENT_ROLL_WORDS) / 0.7) * (t12Words > 0.5 || !leases ? 0.3 : 1) : 0,
     t12: monthly ? 0.3 + (months >= 12 ? 0.3 : 0.1) + 0.4 * Math.min(1, t12Words / 0.5) : 0,
-    annualOnly: !monthly && t12Words >= 0.5 && lines.filter((l) => valueCount(l) >= 1 && l.fragments.length >= 2).length >= 6,
+    t12Annual: statement && t12Column ? t12Words : 0,
+    annualOnly: statement && !t12Column,
     preview: all.replace(/\s+/g, ' ').slice(0, 90),
   }
 }
@@ -86,7 +91,10 @@ const scoreOf = (s: PageScore, kind: PdfTableKind) => (kind === 't12' ? s.t12 : 
 export function suggestPages(scores: PageScore[], kind: PdfTableKind): number[] {
   const value = scores.map((s) => scoreOf(s, kind))
   const at = value.indexOf(Math.max(0, ...value))
-  if (at < 0 || value[at] < SUGGESTED) return []
+  if (at < 0 || value[at] < SUGGESTED) {
+    const annual = kind === 't12' ? Math.max(0, ...scores.map((s) => s.t12Annual)) : 0
+    return annual ? [scores.find((s) => s.t12Annual === annual)!.page] : []
+  }
   let from = at
   let to = at
   while (from > 0 && value[from - 1] >= SUGGESTED) from--
@@ -103,8 +111,8 @@ export function noSuggestionReason(scores: PageScore[], kind: PdfTableKind): str
   const annual = scores.filter((s) => s.annualOnly).map((s) => s.page)
   if (kind === 't12' && annual.length) {
     return (
-      `Page${annual.length === 1 ? '' : 's'} ${annual.join(', ')}: an operating statement with annual totals only. ` +
-      'A T-12 needs 12 monthly columns; ask the broker for the monthly statement.'
+      `Page${annual.length === 1 ? '' : 's'} ${annual.join(', ')}: an operating statement with annual totals only, none labeled T-12. ` +
+      'A T-12 needs 12 monthly columns, or a column labeled T-12, TTM or trailing 12 months; calendar years, partial years and pro formas can’t stand in for it. Ask the broker for the monthly statement.'
     )
   }
   if (scanned.length) {
