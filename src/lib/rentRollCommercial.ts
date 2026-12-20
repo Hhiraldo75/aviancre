@@ -372,6 +372,22 @@ function notesEscalation(layout: CommercialLayout, grid: Cell[][], used: number[
   })
 }
 
+/** The column dating each rent ("Rental Rates Begin Date"), when it says "Current" on every lease, or -1. */
+function currentRentColumn(layout: CommercialLayout, grid: Cell[][], used: number[]): number {
+  return layout.columns.findIndex((label, i) => {
+    if (used.includes(i) || !/\b(begin|beginning|start|effective)( date)?$/.test(headerKey(label))) return false
+    const cells = grid.slice(layout.headerEnd + 1).flatMap((r) => (text(r[i]) ? [text(r[i])] : []))
+    return cells.length > 0 && cells.every((t) => /^current$/i.test(t))
+  })
+}
+
+/** $/SF from the annual rent, when the $/SF column is that rounded to the cent; otherwise $/SF as printed. */
+function unrounded(psf: number, annual: number | null, sf: number): number {
+  if (annual === null || 0.5 / sf >= 0.005 || Math.abs(psf * 100 - Math.round(psf * 100)) > 1e-6) return psf
+  const off = Math.abs(annual / sf - psf)
+  return off > 1e-9 && off <= 0.005 + 0.5 / sf ? annual / sf : psf
+}
+
 export function convertCommercial(grid: Cell[][], opts: CommercialOptions = {}): CommercialConversion | null {
   const layout = commercialLayout(grid)
   if (!layout) return null
@@ -411,7 +427,10 @@ export function convertCommercial(grid: Cell[][], opts: CommercialOptions = {}):
   const headerUnit = rentAt === null ? null : (rentColumn(layout.columns[rentAt] ?? '') ?? null)
   const rentUnit = opts.rentUnit ?? headerUnit
   const headerBasis = rentAt === null ? null : basisOf(layout.columns[rentAt] ?? '')
-  const rentBasis = opts.rentBasis ?? headerBasis
+  const mappedColumns = fields.flatMap((f) => (f.column === null ? [] : [f.column]))
+  const currentAt = headerBasis ? -1 : currentRentColumn(layout, grid, mappedColumns)
+  const rentBasis = opts.rentBasis ?? headerBasis ?? (currentAt >= 0 ? 'current' : null)
+  if (!opts.rentBasis && currentAt >= 0) flags.push(`Rents are read as current: “${layout.columns[currentAt]}” says so on every lease.`)
   for (const f of fields) if (f.required && f.column === null) blockers.push(`Map a column to "${f.label}" to continue.`)
   if (rentAt !== null && !rentUnit) blockers.push(`The column "${layout.columns[rentAt]}" doesn't say what the rent is per. Choose it under Rent is in.`)
 
@@ -440,7 +459,7 @@ export function convertCommercial(grid: Cell[][], opts: CommercialOptions = {}):
     rentUnit,
     rentUnitProvenance: opts.rentUnit ? 'user' : headerUnit ? 'synonym' : null,
     rentBasis,
-    rentBasisProvenance: opts.rentBasis ? 'user' : headerBasis ? 'synonym' : null,
+    rentBasisProvenance: opts.rentBasis ? 'user' : headerBasis ? 'synonym' : rentBasis ? 'detected' : null,
     rentBasisMatters: false,
     monthNumbers: false,
     leases: [],
@@ -584,6 +603,7 @@ export function convertCommercial(grid: Cell[][], opts: CommercialOptions = {}):
     if (rent === null || rent < 0) blockers.push(`Row ${n}: no rent for ${tenant || 'the tenant'}.`)
     else lease.rentPSF = psf(rent, sf)
     const annual = number('annualRent')
+    if (lease.rentPSF !== null && rentUnit === 'psf-yr') lease.rentPSF = unrounded(lease.rentPSF, annual, sf)
     if (annual !== null && lease.rentPSF !== null && Math.abs(lease.rentPSF * sf - annual) > Math.max(2, 0.01 * annual)) {
       offAnnual.push(`${tenant} (${fmt.usd(lease.rentPSF * sf)} vs ${fmt.usd(annual)})`)
     }
@@ -662,7 +682,12 @@ export function convertCommercial(grid: Cell[][], opts: CommercialOptions = {}):
         'Choose under Rents are: reading current rents as starting rents would escalate them twice.',
     )
   }
-  if (rentBasis === 'current' && rentDate) {
+  const ended = asOf || !rentDate ? [] : leases.filter((l) => l.end && l.end < rentDate)
+  if (rentBasis === 'current' && escalated.length && ended.length) {
+    blockers.push(
+      `The file gives no date, and ${ended.length} lease${ended.length === 1 ? '' : 's'} it shows paying rent ended before today, so its current rents are older than today’s. Enter the rent roll’s date (Rent roll date, or --as-of).`,
+    )
+  } else if (rentBasis === 'current' && rentDate) {
     for (const l of escalated) {
       const years = anniversaries(l.start!, rentDate)
       const step = Number(l.escalation![1])

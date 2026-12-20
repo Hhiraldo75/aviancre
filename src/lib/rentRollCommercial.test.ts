@@ -137,6 +137,24 @@ describe('converting a commercial rent roll', () => {
     expect(lease?.escalation).toEqual({ type: 'steps', steps: [{ effectiveDate: '2027-01-01', annualRentPerSF: 55_000 / 3_000 }] })
   })
 
+  it('asks for the date of current rents when a lease paying them has already ended', () => {
+    const grid = parseCSV(
+      ['Harbor Plaza', 'Tenant,Suite,SF,Lease Start,Lease Expiration,Current Rent PSF,Escalations,Lease Type', 'Cafe,101,"2,000",1/1/2015,12/31/2021,$25.00,3%,NNN', 'Dental,102,"3,000",1/1/2018,12/31/2030,$22.00,3%,NNN'].join('\n'),
+    )
+    const c = (asOf?: string) => convertCommercial(grid, { today: '2026-10-04', asOf })!
+    expect(c().blockers.join(' ')).toMatch(/1 lease it shows paying rent ended before today/)
+    expect(c('2020-06-30').blockers).toEqual([])
+    expect(c('2020-06-30').leases[1].rentPSF).toBeCloseTo(22 / 1.03 ** 2, 10)
+  })
+
+  it('takes the rent from the annual dollars when $/SF is only their rounding', () => {
+    const rent = (psf: string, annual: string) =>
+      convertCommercial(parseCSV(['Harbor Plaza', 'Tenant,Suite,SF,Lease Start,Lease Expiration,Rent PSF,Annual Rent', `Cafe,101,"3,000",1/1/2026,12/31/2031,${psf},"${annual}"`].join('\n')))!.leases[0].rentPSF
+    expect(rent('$16.67', '$50,000')).toBeCloseTo(50_000 / 3000, 10)
+    expect(rent('$16.00', '$48,000')).toBe(16)
+    expect(rent('$16.67', '$55,000')).toBe(16.67)
+  })
+
   it('takes escalations from a notes column only when every note is one', () => {
     const notes = (second: string) => {
       const head = 'Tenant,Suite,SF,Lease Start,Lease Expiration,Starting Annual Rent,Lease Type,Notes'

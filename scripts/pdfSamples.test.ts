@@ -170,6 +170,11 @@ describe('the Harbor Point rent roll: layouts from real memoranda', () => {
     ])
   })
 
+  it('reads rents as current from a Begin Date column that says so on every lease', () => {
+    const c = convertCommercial(tableGrid(t), { name: 'Harbor Point Shops', today: AS_OF })!
+    expect([c.rentBasis, c.rentBasisProvenance, c.blockers]).toEqual(['current', 'detected', []])
+  })
+
   it('works current rents back from the date entered for the rent roll, not from today', () => {
     expect(convert('2023-06-30').leases[0].rentPSF).toBeCloseTo(24 / 1.025, 10)
     expect(convert().leases[0].rentPSF).toBeCloseTo(24 / 1.025 ** 4, 10)
