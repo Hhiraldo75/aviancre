@@ -1,0 +1,19 @@
+Commercial VA Check: rent roll (fictional sample data)
+Rentable SF 60000; rents are annual $/SF; percentages are decimals
+
+Property
+Asset type,office
+Building class,B
+Submarket,downtown
+
+Leases
+Tenant,Suite,SF,Start,End,Starting rent ($/SF/yr),Escalation type,Escalation value,Lease type,Recovery method,Admin fee,Free rent (months),Renewal option rent ($/SF/yr),Base-year expense amount ($/yr)
+Alderbrook Actuarial,100,14000,2022-07-01,2029-06-30,21.5,fixed % per year,0.03,NNN,net,0.05,,,
+Birchfield Media,200,11000,2024-02-01,2027-04-30,24,fixed $/SF per year,0.5,full-service-gross,base-year (2024),,,,
+Cedarline Surveyors,400,10000,2023-10-01,2028-09-30,22.75,steps,2025-10-01: $23.50; 2027-04-01: $24.25,full-service-gross,base-year (2023),,,25.75,571000
+Dunmore Benefits Group,500,9000,2021-02-01,2030-01-31,22,fixed % per year,0.025,full-service-gross,base-year (2021),,,,
+Elmhurst Title,600,7000,2020-12-01,2027-11-30,20.5,fixed % per year,0.03,NNN,net,,,,
+
+Vacant suites
+Suite,SF,Expected lease-up (months),Asking rent ($/SF/yr)
+300,9000,8,25
