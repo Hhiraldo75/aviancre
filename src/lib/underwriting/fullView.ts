@@ -15,6 +15,8 @@ import { bySF } from '../unitRentRoll'
 import { activeLeases, currentRentPerSF, occupancy, vacantSpaces, yearsBetween } from '../metrics'
 import { RULE_OF_THUMB } from './defaults'
 import {
+  choiceSwitch,
+  defaultOf,
   defaultsFor,
   editableFields,
   fieldValue,
@@ -218,6 +220,8 @@ export interface AssumptionItem {
   edit?: AssumptionEdit
   /** Present for an on/off switch (the value-add plan): on stores 1 at `key`, off removes it. */
   toggle?: { key: string; on: boolean }
+  /** Present for a two-way choice (stored 0 or 1): `other` is what picking the other option stores, null meaning back to the default. */
+  choice?: { options: readonly [string, string]; value: number; other: Record<string, number | null> }
 }
 
 export interface AssumptionGroup {
@@ -600,6 +604,7 @@ export function returnsView(r: UnderwritingResult, bid: MaxBid): ReturnsView {
   const neg = (x: number) => `(${usd(x)})`
   const exitYear = r.normalizedExitYear.year
   const rate = a.debt.rate.type === 'fixed' ? fmt.pct(a.debt.rate.rate.value, 2) : 'Floating'
+  const plan = r.valueAdd ?? r.repositioning
   const streams = cashFlowRows(r).filter((row) => row.key === 'unleveredCashFlow' || row.key === 'leveredCashFlow')
 
   return {
@@ -612,7 +617,7 @@ export function returnsView(r: UnderwritingResult, bid: MaxBid): ReturnsView {
       { label: 'Purchase price', value: usd(m.purchasePrice) },
       { label: `Closing costs (${pctShort(a.acquisition.closingCostsPct.value)})`, value: usd(m.closingCosts) },
       { label: 'Initial capex', value: usd(a.acquisition.initialCapex.value) },
-      ...(r.valueAdd ? [{ label: 'Renovation reserve', value: usd(r.valueAdd.reserve) }] : []),
+      ...(plan ? [{ label: 'Renovation reserve', value: usd(plan.reserve) }] : []),
       { label: `Loan fee (${pctShort(hasDebt ? a.debt.loanFeesPct.value : 0)})`, value: usd(m.loanFee) },
       { label: 'Total uses', value: usd(m.totalCost + m.loanFee), kind: 'total' },
     ],
@@ -687,6 +692,10 @@ export const VALUE_ADD_NOTE =
   'Renovates units at their next roll and re-leases them at market + a premium. ' +
   'A reserve of units × cost is funded with equity at closing; what isn’t spent returns at sale. The price stays as-is.'
 
+export const REPOSITIONING_NOTE =
+  'Renovates the building in one program; leases on the included suites that start after completion are at market + a premium. ' +
+  'The whole budget is funded with equity at closing; what isn’t spent returns at sale. The price stays as-is.'
+
 const note = (s: Sourced<unknown>) => [s.sourceName, s.notes].filter(Boolean).join(' · ')
 const setting = (label: string, value: string): AssumptionItem => ({ label, value, note: 'Model setting' })
 
@@ -697,14 +706,14 @@ const setting = (label: string, value: string): AssumptionItem => ({ label, valu
  * note several items in a group share moves to the group.
  */
 export function assumptionGroups(a: UnderwritingAssumptions, defaults: UnderwritingAssumptions = a): AssumptionGroup[] {
-  const titles: AssumptionGroupTitle[] = ['Acquisition', 'Leasing', 'Operating', ...(a.valueAdd ? (['Value-add'] as const) : []), 'Debt', 'Exit']
+  const titles: AssumptionGroupTitle[] = ['Acquisition', 'Leasing', 'Operating', ...(a.valueAdd || a.repositioning ? (['Value-add'] as const) : []), 'Debt', 'Exit']
   const groups: AssumptionGroup[] = titles.map((title) => ({ title, items: [] }))
   const group = (title: AssumptionGroupTitle) => groups.find((g) => g.title === title)!
 
   for (const f of editableFields(a)) {
     const src = fieldValue(a, f.key)
-    const dflt = fieldValue(defaults, f.key)
-    let n = note(dflt)
+    const dflt = defaultOf(a, defaults, f)
+    let n = note(fieldValue(defaults, f.key))
     const expense = /^operating\.expenses\.(\d+)\./.exec(f.key)
     // Recovery terms only exist for commercial leases.
     if (expense && !a.multifamily) n += ` · ${a.operating.expenses[Number(expense[1])].recoverable ? 'recoverable' : 'not recoverable'}`
@@ -718,20 +727,23 @@ export function assumptionGroups(a: UnderwritingAssumptions, defaults: Underwrit
         value: src.value,
         defaultValue: dflt.value,
         input: formatInput(f, src.value),
-        defaultText: `default ${f.format(dflt.value)}`,
+        defaultText: `default ${dflt.text}`,
         edited: isEdited(src),
       },
+      ...(f.choices ? { choice: { options: f.choices, value: src.value, other: choiceSwitch(a, defaults, f.key) } } : {}),
     })
   }
 
   group('Acquisition').items.push(setting('Analysis start', fmt.monthYear(a.acquisition.analysisStartDate)))
   if (!a.multifamily) group('Leasing').items.push(setting('Vacant space recovery', fmt.label(a.leasing.vacantSpaceRecovery)))
-  if (a.valueAdd) {
-    const on = a.valueAdd.enabled
+  const plan = a.valueAdd ?? a.repositioning
+  if (plan) {
+    const on = plan.enabled
+    const about = a.valueAdd ? VALUE_ADD_NOTE : REPOSITIONING_NOTE
     group('Value-add').items.unshift({
       label: 'Value-add plan',
       value: on ? 'On' : 'Off',
-      note: on ? VALUE_ADD_NOTE : `${VALUE_ADD_NOTE} Off by default; your inputs are kept while it is off.`,
+      note: on ? about : `${about} Off by default; your inputs are kept while it is off.`,
       toggle: { key: VALUE_ADD_KEY, on },
     })
   }
@@ -745,7 +757,8 @@ export function assumptionGroups(a: UnderwritingAssumptions, defaults: Underwrit
     for (const x of g.items) if (x.note) counts.set(x.note, (counts.get(x.note) ?? 0) + 1)
     const shared = [...counts].filter(([, c]) => c > 1).map(([n]) => n)
     if (shared.length) {
-      g.note = shared.join(' · ')
+      // A note that another one starts with is already said there.
+      g.note = shared.filter((n) => !shared.some((m) => m.startsWith(`${n} · `))).join(' · ')
       for (const x of g.items) if (shared.includes(x.note)) x.note = ''
     }
   }

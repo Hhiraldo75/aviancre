@@ -1,11 +1,13 @@
 import { useMemo } from 'react'
 import type { ISODate, Property, UnderwritingAssumptions } from '../../types'
 import type { LineItem, ReturnsView } from '../../lib/underwriting/fullView'
+import { repositioningComparison } from '../../lib/underwriting/repositioningComparison'
 import { sensitivityGrids } from '../../lib/underwriting/sensitivity'
 import { valueAddComparison } from '../../lib/underwriting/valueAdd'
 import { Card, Stat } from '../ui/Card'
 import CashFlowChart from './CashFlowChart'
 import DSCRChart from './DSCRChart'
+import RepositioningCard from './RepositioningCard'
 import SensitivityGrid from './SensitivityGrid'
 import ValueAddCard from './ValueAddCard'
 
@@ -27,10 +29,12 @@ export default function ReturnsTab({
 }) {
   const grids = useMemo(() => sensitivityGrids(property, asOf, assumptions), [property, asOf, assumptions])
   const valueAdd = useMemo(() => valueAddComparison(property, asOf, assumptions), [property, asOf, assumptions])
+  const repositioning = useMemo(() => repositioningComparison(property, asOf, assumptions), [property, asOf, assumptions])
 
   return (
     <div className="space-y-4">
       {valueAdd && <ValueAddCard comparison={valueAdd} />}
+      {repositioning && <RepositioningCard comparison={repositioning} />}
 
       <section aria-labelledby="uw-sensitivity" className="space-y-2">
         <h3 id="uw-sensitivity" className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">

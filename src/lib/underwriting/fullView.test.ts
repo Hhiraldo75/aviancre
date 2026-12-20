@@ -249,7 +249,7 @@ describe('full underwriting: returns tab', () => {
 
 describe('full underwriting: assumptions tab', () => {
   it('groups assumptions in order, each sourced value with its badge and note', () => {
-    expect(v.assumptions.map((g) => g.title)).toEqual(['Acquisition', 'Leasing', 'Operating', 'Debt', 'Exit'])
+    expect(v.assumptions.map((g) => g.title)).toEqual(['Acquisition', 'Leasing', 'Operating', 'Value-add', 'Debt', 'Exit'])
     const price = v.assumptions[0].items.find((x) => x.label === 'Purchase price')!
     expect(price.src?.source).toBe('estimated')
     expect(price.note).toContain('Default year-1 NOI ÷ market cap rate')

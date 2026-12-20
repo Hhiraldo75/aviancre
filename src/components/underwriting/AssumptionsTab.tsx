@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { Sourced } from '../../types'
 import { parseInput, sameValue } from '../../lib/underwriting/edits'
-import type { AssumptionEdit, AssumptionGroup } from '../../lib/underwriting/fullView'
+import type { AssumptionEdit, AssumptionGroup, AssumptionItem } from '../../lib/underwriting/fullView'
 import { Card } from '../ui/Card'
 import SourceBadge from '../ui/SourceBadge'
 
@@ -45,15 +45,18 @@ export default function AssumptionsTab({
             </colgroup>
             <tbody>
               {g.items.map((x) => (
-                <tr key={x.label} className="border-t border-slate-700/70 align-top first:border-t-0">
+                <tr key={x.edit?.field.key ?? x.label} className="border-t border-slate-700/70 align-top first:border-t-0">
                   <th scope="row" className="py-2 pr-3 text-left font-normal text-slate-300">
                     {x.label}
                   </th>
                   <td className="py-1.5 pr-3">
                     {x.toggle ? (
                       <Toggle label={x.label} on={x.toggle.on} onChange={(on) => (on ? handlers.onSet(x.toggle!.key, 1) : handlers.onReset(x.toggle!.key))} />
+                    ) : x.choice ? (
+                      <Choice label={x.label} choice={x.choice} edited={x.edit!.edited} src={x.src!} {...handlers} />
                     ) : x.edit ? (
-                      <AssumptionInput key={x.edit.field.key} label={x.label} edit={x.edit} src={x.src!} {...handlers} />
+                      // Remounted when the unit changes (a budget in $/SF or in total), so the draft is in the new one.
+                      <AssumptionInput key={x.edit.field.key + x.edit.field.suffix} label={x.label} edit={x.edit} src={x.src!} {...handlers} />
                     ) : (
                       <div className="py-0.5 font-semibold tabular-nums">{x.value}</div>
                     )}
@@ -85,6 +88,47 @@ function Toggle({ label, on, onChange }: { label: string; on: boolean; onChange:
       </span>
       <span className={on ? 'text-slate-100' : 'text-slate-400'}>{on ? 'On' : 'Off'}</span>
     </button>
+  )
+}
+
+/** A two-way choice, e.g. a budget entered per SF or as a total. */
+function Choice({
+  label,
+  choice,
+  edited,
+  src,
+  onSet,
+  onReset,
+}: { label: string; choice: NonNullable<AssumptionItem['choice']>; edited: boolean; src: Sourced<unknown> } & Handlers) {
+  const pickOther = () => {
+    for (const [key, value] of Object.entries(choice.other)) {
+      if (value === null) onReset(key)
+      else onSet(key, value)
+    }
+  }
+  return (
+    <div className="flex items-center gap-1">
+      <div role="radiogroup" aria-label={label} className={`inline-flex overflow-hidden rounded border ${edited ? 'border-violet-500/60' : 'border-slate-600'}`}>
+        {choice.options.map((text, i) => {
+          const on = choice.value === i
+          return (
+            <button
+              key={text}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              onClick={() => !on && pickOther()}
+              className={`px-2 py-0.5 text-left text-[11px] leading-snug first-letter:uppercase ${
+                on ? 'bg-sky-500/20 font-semibold text-sky-200' : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200'
+              }`}
+            >
+              {text}
+            </button>
+          )
+        })}
+      </div>
+      <SourceBadge data={src} asUser={edited} />
+    </div>
   )
 }
 

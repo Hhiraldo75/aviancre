@@ -44,8 +44,9 @@ and an imported rent roll never leaves the user's machine.
   commissions), NNN / base-year / expense-stop recoveries, vacancy and credit loss,
   debt, and a sale on normalized Year-11 NOI. Apartments are modeled unit by unit, with
   loss to lease burning off at each roll, turnover costs and lease-up of vacant units.
-  An optional value-add plan renovates units as they roll and compares As-is with
-  Value-add at the same price.
+  An optional value-add plan compares As-is with Value-add at the same price: apartments
+  are renovated as they roll; office, retail and industrial buildings go through one
+  renovation program, and leases that start after it pay a premium.
   Outputs include IRR (levered and unlevered), equity multiple, cash-on-cash, DSCR, debt
   yield, WALT, NPV and plain-language warnings.
 - **Base / Downside / Upside scenarios.** Run any property under three cases side by

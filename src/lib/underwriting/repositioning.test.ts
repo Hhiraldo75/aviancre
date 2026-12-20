@@ -14,6 +14,7 @@ import {
   assumptionChanges,
   assumptionsFor,
   basisSwitch,
+  choiceSwitch,
   defaultsFor,
   editableFields,
   parseInput,
@@ -22,6 +23,7 @@ import {
   valueAddFields,
   type AssumptionEdits,
 } from './edits'
+import { assumptionGroups, fullUnderwriting } from './fullView'
 import { goldenChecks, validationSet } from './goldenChecks'
 import { includedSuites, planBudget, planPremium } from './repositioning'
 import { repositioningComparison } from './repositioningComparison'
@@ -451,5 +453,49 @@ describe('commercial value-add plan in the CSV and the analyst export', () => {
   })
   it('is left out while the plan is off', () => {
     expect('valueAdd' in analystExport(DORRANCE, AS_OF, underwrite(DORRANCE, AS_OF))).toBe(false)
+  })
+})
+
+describe('commercial value-add plan in the Full underwriting view', () => {
+  const dflt = defaultsFor(DORRANCE, AS_OF)
+  const items = (edits: AssumptionEdits) => assumptionGroups(assumptionsFor(DORRANCE, AS_OF, edits), dflt).find((g) => g.title === 'Value-add')!.items
+  const item = (edits: AssumptionEdits, label: string) => items(edits).find((x) => x.label.startsWith(label))!
+
+  it('shows only the switch while off and every input while on', () => {
+    expect(items({}).map((x) => [x.label, x.value, x.toggle])).toEqual([['Value-add plan', 'Off', { key: VALUE_ADD_KEY, on: false }]])
+    expect(items({})[0].note).toMatch(/one program.*Off by default/)
+    expect(items(ON)).toHaveLength(1 + 18)
+  })
+  it('says the shared source note once', () => {
+    const g = assumptionGroups(assumptionsFor(DORRANCE, AS_OF, ON), dflt).find((x) => x.title === 'Value-add')!
+    expect(g.note!.match(/replace with the renovation business plan/g)).toHaveLength(1)
+  })
+  it('offers choices for the bases, the hold and each suite', () => {
+    expect(items(ON).filter((x) => x.choice).map((x) => x.choice!.value)).toEqual([0, 0, 1, 0, 0, 1, 0, 1, 1, 1])
+    expect(item(ON, 'Suite 200').choice).toEqual({ options: ['not included', 'included'], value: 0, other: { 'repositioning.suites.s-200': 1 } })
+    expect(item({ ...ON, 'repositioning.suites.s-200': 1 }, 'Suite 200').choice!.other).toEqual({ 'repositioning.suites.s-200': null })
+  })
+  it('restates an edited amount with its basis, and clears the basis on the way back', () => {
+    const edits = { ...ON, 'repositioning.budget': 40 }
+    expect(choiceSwitch(assumptionsFor(DORRANCE, AS_OF, edits), dflt, 'repositioning.budgetBasis')).toEqual({
+      'repositioning.budgetBasis': 1,
+      'repositioning.budget': 40 * 113_700,
+    })
+    const total = { ...ON, 'repositioning.budgetBasis': 1, 'repositioning.budget': 4_548_000 }
+    expect(choiceSwitch(assumptionsFor(DORRANCE, AS_OF, total), dflt, 'repositioning.budgetBasis')).toEqual({
+      'repositioning.budgetBasis': null,
+      'repositioning.budget': 40,
+    })
+  })
+  it('reads the default budget in the basis shown', () => {
+    const edit = item({ ...ON, 'repositioning.budgetBasis': 1 }, 'Renovation budget').edit!
+    expect([edit.value, edit.defaultValue, edit.edited]).toEqual([2_842_500, 2_842_500, false])
+    expect(edit.defaultText).toBe('default $25.00/SF of included suites')
+  })
+  it('puts the reserve in uses, and sources still equal uses', () => {
+    const v = fullUnderwriting(DORRANCE, AS_OF, ON)
+    if (v.status !== 'ok') throw new Error(v.reason)
+    expect(v.returns.uses.find((x) => x.label === 'Renovation reserve')!.value).toBe('$2,842,500')
+    expect(v.returns.uses.at(-1)!.value).toBe(v.returns.sources.at(-1)!.value)
   })
 })

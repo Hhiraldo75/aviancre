@@ -3,7 +3,7 @@ import type { Property, UnderwritingTab } from '../../types'
 import { fmt } from '../../lib/format'
 import { fullUnderwriting, toCSV } from '../../lib/underwriting'
 import { appliedSetLabel } from '../../lib/underwriting/assumptionSets'
-import { hasEdits, SCENARIO_KEY_PREFIX } from '../../lib/underwriting/edits'
+import { hasEdits, SCENARIO_KEY_PREFIX, valueAddOn } from '../../lib/underwriting/edits'
 import { presetRows, SCENARIO_LABELS, scenarioChanges, SCENARIOS, withScenario } from '../../lib/underwriting/scenarios'
 import { useActiveSetName, useAppStore, useAssumptionEdits, useAssumptionSets, usePropertyAsOf } from '../../store/useAppStore'
 import { Chip, Stat } from '../ui/Card'
@@ -165,7 +165,7 @@ export default function FullUnderwritingPanel({ property: p }: { property: Prope
                 table={view.cashFlow}
                 onDownload={() =>
                   downloadFile(
-                    `${p.id}-underwriting${scenario === 'base' ? '' : `--${scenario}`}${view.result.valueAdd ? '--value-add' : ''}.csv`,
+                    `${p.id}-underwriting${scenario === 'base' ? '' : `--${scenario}`}${valueAddOn(view.result.assumptions) ? '--value-add' : ''}.csv`,
                     toCSV(view.result, p.name),
                     'text/csv;charset=utf-8',
                   )

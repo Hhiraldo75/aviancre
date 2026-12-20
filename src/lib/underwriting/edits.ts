@@ -294,6 +294,16 @@ export function basisSwitch(a: UnderwritingAssumptions, key: string, to: number)
 }
 
 /**
+ * What picking the other option of a two-way choice stores, by key; null means
+ * back to the default. A basis restates its amount too (`basisSwitch`).
+ */
+export function choiceSwitch(a: UnderwritingAssumptions, defaults: UnderwritingAssumptions, key: string): Record<string, number | null> {
+  const to = fieldValue(a, key).value === 1 ? 0 : 1
+  const edits = key.endsWith('Basis') ? basisSwitch(a, key, to) : { [key]: to }
+  return { ...edits, [key]: to === fieldValue(defaults, key).value ? null : to }
+}
+
+/**
  * Every value-add key a property accepts, on or off: the switch and the
  * inputs. Edits and assumption sets are checked against these, so the inputs
  * can be kept while the plan is off. `edits` are the ones being checked: the
