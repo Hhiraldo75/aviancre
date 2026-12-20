@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { forbiddenTracked, privateDealProblems } from './privateDeals'
+import { DATA_FILES_ALLOWED, dataFileProblems, forbiddenTracked, misplacedDataFiles, privateDealProblems } from './privateDeals'
 
 describe('private-deals/ stays out of Git', () => {
   it('has nothing tracked or staged besides its README, and is ignored', () => {
@@ -14,6 +14,22 @@ describe('private-deals/ stays out of Git', () => {
       'private-deals/deal-x.json',
       'private-deals/deal-x/memo.md',
     ])
+  })
+})
+
+describe('spreadsheets and PDFs are committed only where they belong', () => {
+  it('has none tracked or staged elsewhere', () => {
+    expect(dataFileProblems()).toEqual([])
+  })
+
+  it('blocks them anywhere else, whatever the case of the extension', () => {
+    const blocked = ['Model v2.xlsx', 'old.XLS', 'docs/om.pdf', 'docs/underwriting-deal-x.csv', 'src/data/rents.csv', 'public/t12.PDF', 'docs/samples-real/a.csv', 'x/docs/samples/a.csv', 'src/my__fixtures__/a.csv']
+    expect(misplacedDataFiles(blocked)).toEqual(blocked)
+  })
+
+  it('allows the listed folders and files, and other file types', () => {
+    const exact = DATA_FILES_ALLOWED.filter((a) => !a.endsWith('/'))
+    expect(misplacedDataFiles(['docs/samples/a.pdf', 'docs/validation/b.xlsx', 'src/lib/underwriting/__fixtures__/c.csv', 'scripts/__fixtures__/d/e.xls', ...exact, 'README.md', 'src/lib/csv.ts'])).toEqual([])
   })
 })
 
