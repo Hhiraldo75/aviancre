@@ -42,7 +42,9 @@ function isoDate(y: number, m: number, d: number): ISODate | null {
   return t.toISOString().slice(0, 10)
 }
 
-/** YYYY-MM-DD, M/D/YYYY or M/D/YY (as Excel re-saves a CSV), or an Excel date serial. Null when invalid. */
+const MONTH_NAMES = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
+
+/** YYYY-MM-DD, M/D/YYYY or M/D/YY (as Excel re-saves a CSV), "Mar 1, 2015", "1-Mar-2015", or an Excel date serial. Null when invalid. */
 export function parseDate(c: Cell): ISODate | null {
   if (typeof c === 'number') return c >= 1 && c < 110_000 ? excelSerialToISO(c) : null
   const s = text(c)
@@ -52,6 +54,12 @@ export function parseDate(c: Cell): ISODate | null {
   if (m) {
     const y = m[3].length === 2 ? (+m[3] < 70 ? 2000 : 1900) + +m[3] : +m[3]
     return isoDate(y, +m[1], +m[2])
+  }
+  m = /^([a-z]{3,9})\.? (\d{1,2}),? (\d{4})$/i.exec(s)
+  const dayFirst = /^(\d{1,2})[- ]([a-z]{3,9})[- ](\d{4})$/i.exec(s)
+  if (m || dayFirst) {
+    const [name, d, y] = m ? [m[1], m[2], m[3]] : [dayFirst![2], dayFirst![1], dayFirst![3]]
+    return isoDate(+y, MONTH_NAMES.indexOf(name.slice(0, 3).toLowerCase()) + 1, +d)
   }
   return null
 }

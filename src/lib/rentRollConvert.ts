@@ -1,6 +1,7 @@
 import type { ISODate } from '../types'
 import { fmt } from './format'
 import { isBlank, norm, text, type Cell } from './rentRollCells'
+import { commercialLayout } from './rentRollCommercial'
 import { GENERIC_FIELDS, genericLayout, readGeneric } from './rentRollGeneric'
 import {
   resolveFields,
@@ -27,12 +28,13 @@ import { csvCell } from './underwriting/report'
  * are the cross-check. Pure: the import dialog and `npm run convert` share it.
  */
 
-export type LayoutFormat = 'ours' | 'yardi-lease-charges' | 'generic' | 'unknown'
+export type LayoutFormat = 'ours' | 'yardi-lease-charges' | 'commercial' | 'generic' | 'unknown'
 export type ConvertibleFormat = Extract<LayoutFormat, 'yardi-lease-charges' | 'generic'>
 
 export const FORMAT_LABELS: Record<LayoutFormat, string> = {
   ours: 'AVIANCRE rent roll',
   'yardi-lease-charges': 'Yardi Rent Roll with Lease Charges',
+  commercial: 'Commercial rent roll (one row per tenant)',
   generic: 'Table of units (header row found)',
   unknown: 'Unrecognized layout',
 }
@@ -136,6 +138,7 @@ function isOurFormat(grid: Cell[][]): boolean {
 export function detectLayout(grid: Cell[][]): LayoutFormat {
   if (isOurFormat(grid)) return 'ours'
   if (yardiLayout(grid)) return 'yardi-lease-charges'
+  if (commercialLayout(grid)) return 'commercial'
   if (genericLayout(grid)) return 'generic'
   return 'unknown'
 }
@@ -163,6 +166,7 @@ export function convertRentRoll(grid: Cell[][], opts: ConvertOptions = {}): Conv
     rentableSF: 0,
   }
   if (format === 'ours') return { ...empty, blockers: ['The file is already an AVIANCRE rent roll: import it directly.'] }
+  if (format === 'commercial') return { ...empty, blockers: ['This is a commercial rent roll: one row per tenant, not per apartment.'] }
   if (format === 'unknown') {
     return {
       ...empty,
