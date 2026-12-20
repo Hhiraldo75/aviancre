@@ -3,7 +3,7 @@ import { fmt } from './format'
 import { wholeYearsBetween } from './metrics'
 import { isBlank, parseDate, parseNumber, text, type Cell } from './rentRollCells'
 import { AS_OF_PATTERN, headerKey, SAMPLE_SUFFIX, type Provenance } from './rentRollLayout'
-import { csvCell } from './underwriting/report'
+import { csvCellExact } from './underwriting/report'
 
 /**
  * Converts a commercial rent roll as brokers and property managers print it
@@ -433,7 +433,7 @@ export function convertCommercial(grid: Cell[][], opts: CommercialOptions = {}):
   // ---- rows ----
   const psf = (amount: number, sf: number) => {
     const annual = rentUnit === 'monthly' || rentUnit === 'psf-mo' ? amount * 12 : amount
-    return rentUnit === 'annual' || rentUnit === 'monthly' ? round(annual / sf, 4) : round(annual, 4)
+    return rentUnit === 'annual' || rentUnit === 'monthly' ? annual / sf : annual
   }
   const { leases, vacancies } = out
   const fileTotals: { sf?: number; leasedSF?: number; vacantSF?: number; annual?: number } = {}
@@ -495,7 +495,7 @@ export function convertCommercial(grid: Cell[][], opts: CommercialOptions = {}):
       // A date and a rent under a lease: its next rent step.
       if (!tenant && last && start && rent !== null) {
         const annualRent: number = psf(rent, last.sf)
-        steps.set(last, [...(steps.get(last) ?? []), `${start.date}: $${annualRent.toFixed(2)}`])
+        steps.set(last, [...(steps.get(last) ?? []), `${start.date}: $${Number(annualRent.toFixed(2)) === annualRent ? annualRent.toFixed(2) : annualRent}`])
         stepRows.push(n)
       } else if (tenant && (start || end || rent !== null)) blockers.push(`Row ${n}: ${tenant} has no SF.`)
       else if (row.some((c) => numberIn(c) !== null)) skipped.push(n)
@@ -641,7 +641,7 @@ export function convertCommercial(grid: Cell[][], opts: CommercialOptions = {}):
     for (const l of escalated) {
       const years = anniversaries(l.start!, rentDate)
       const step = Number(l.escalation![1])
-      l.rentPSF = round(l.escalation![0] === 'fixed % per year' ? l.rentPSF! / (1 + step) ** years : l.rentPSF! - step * years, 4)
+      l.rentPSF = l.escalation![0] === 'fixed % per year' ? l.rentPSF! / (1 + step) ** years : l.rentPSF! - step * years
       if (l.rentPSF < 0) blockers.push(`${l.tenant}: taking $${step}/SF off for each of ${years} years leaves a starting rent below zero. Check the escalation.`)
     }
     if (escalated.length) {
@@ -678,7 +678,7 @@ export function convertCommercial(grid: Cell[][], opts: CommercialOptions = {}):
   if (inferredDates.length) flags.push(`Dates given as a month only: starts are the month's first day and ends its last (${who(inferredDates)}).`)
   const inferredRecovery = leases.filter((l) => l.sources.recovery === 'inferred')
   if (inferredRecovery.length) flags.push(`Recovery taken from the lease type (NNN = net) for ${who(inferredRecovery)}.`)
-  if (rentUnit !== 'psf-yr') flags.push(`Rent is ${RENT_UNITS.find((u) => u.value === rentUnit)!.label} in the file, converted to $/SF per year (4 decimals).`)
+  if (rentUnit !== 'psf-yr') flags.push(`Rent is ${RENT_UNITS.find((u) => u.value === rentUnit)!.label} in the file, converted to $/SF per year.`)
   if (stepRows.length) flags.push(`Rows ${stepRows.join(', ')} (a date and a rent under a lease) are read as rent steps of the lease above.`)
   if (leases.some((l) => l.recovery === 'net' && l.adminFee === undefined)) flags.push('Net leases without an admin fee in the file are modeled without one.')
   if (leases.some((l) => !l.suite)) flags.push(`No suite for ${who(leases.filter((l) => !l.suite))}.`)
@@ -782,5 +782,5 @@ export function commercialGrid(c: CommercialConversion): Cell[][] {
 
 export const commercialCSV = (c: CommercialConversion) =>
   commercialGrid(c)
-    .map((row) => row.map((cell) => csvCell(cell)).join(','))
+    .map((row) => row.map((cell) => csvCellExact(cell)).join(','))
     .join('\n') + '\n'

@@ -117,12 +117,23 @@ describe('converting a commercial rent roll', () => {
     expect(c.rentBasisMatters).toBe(true)
     expect(c.blockers.join()).toMatch(/starting rent or what it pays now/)
     const current = convertCommercial(grid('10/1/2026'), { rentBasis: 'current' })!
-    expect(current.leases.map((l) => l.rentPSF)).toEqual([25, 20])
+    expect(current.leases[0].rentPSF).toBeCloseTo(25, 12)
+    expect(current.leases[1].rentPSF).toBe(20)
     // The check is against the rents as the file states them.
     expect(commercialMismatches(current)).toEqual([])
     expect(convertCommercial(grid('10/1/2026'), { rentBasis: 'starting' })!.leases[0].rentPSF).toBe(26.5225)
     // Before the first anniversary nothing has escalated, so there is nothing to ask.
     expect(convertCommercial(grid('2/28/2025'))!.blockers).toEqual([])
+  })
+
+  it('keeps rents at full precision, into the clean CSV', () => {
+    const c = convertCommercial(doc('A,1,"3,000",1/1/2022,1/1/2030,"$50,000",3%,NNN,', ',,,1/1/2027,,"$55,000",,,'))!
+    expect(c.leases[0].rentPSF).toBe(50_000 / 3_000)
+    expect(c.leases[0].escalation).toEqual(['steps', `2027-01-01: $${55_000 / 3_000}`])
+    const { property } = parseRentRoll(parseCSV(commercialCSV(c)), { fileName: 'x.csv', asOf: '2026-10-04', details: { assetType: 'retail', buildingClass: 'B', submarket: 'olneyville' } })
+    const lease = property?.rentRoll.kind === 'commercial' ? property.rentRoll.leases[0] : null
+    expect(lease?.startingRentPerSF).toBe(50_000 / 3_000)
+    expect(lease?.escalation).toEqual({ type: 'steps', steps: [{ effectiveDate: '2027-01-01', annualRentPerSF: 55_000 / 3_000 }] })
   })
 
   it('reads a date and a rent under a lease as its next rent step', () => {

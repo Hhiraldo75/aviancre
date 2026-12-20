@@ -216,7 +216,7 @@ function convertLeases() {
       const mine = (Object.keys(l.sources) as LeaseTerm[]).filter((t) => l.sources[t] === 'user').map((t) => TERM_LABELS[t].toLowerCase())
       const escalation = l.escalation ? l.escalation.filter((x) => x !== '').join(' ') : '? escalation'
       console.log(
-        `  ${pad(`${l.suite} ${l.tenant}`.slice(0, 38), 38)} ${padL(formatTotal('sf', l.sf), 11)}  ${l.start ?? '?'} to ${l.end ?? '?'}  $${l.rentPSF ?? '?'}/SF  ` +
+        `  ${pad(`${l.suite} ${l.tenant}`.slice(0, 38), 38)} ${padL(formatTotal('sf', l.sf), 11)}  ${l.start ?? '?'} to ${l.end ?? '?'}  $${l.rentPSF === null ? '?' : Number(l.rentPSF.toFixed(4))}/SF  ` +
           `${escalation} · ${l.leaseType ?? '? type'} · ${l.recovery ?? '? recovery'}${mine.length ? `  (yours: ${mine.join(', ')})` : ''}`,
       )
     }

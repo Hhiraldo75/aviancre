@@ -262,6 +262,9 @@ export function csvCell(v: string | number | boolean | null | undefined): string
   return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
 }
 
+/** A converted rent roll's cell: numbers at full precision, so the CSV gives the same deal as the conversion. */
+export const csvCellExact = (v: string | number | null | undefined) => csvCell(typeof v === 'number' && Number.isFinite(v) ? String(v) : v)
+
 /** CSV with three blocks: annual cash flows (full precision), metrics, and assumptions with sources. */
 export function toCSV(r: UnderwritingResult, propertyName: string): string {
   const H = r.cashFlows.length

@@ -17,7 +17,7 @@ import {
 } from './rentRollLayout'
 import { readYardi, YARDI_FIELDS, yardiLayout } from './rentRollYardi'
 import { UNIT_COLUMNS } from './unitRentRoll'
-import { csvCell } from './underwriting/report'
+import { csvCellExact } from './underwriting/report'
 
 /**
  * Converts a rent roll that isn't in our format (a Yardi "Rent Roll with Lease
@@ -376,7 +376,7 @@ export function conversionGrid(c: Conversion): Cell[][] {
 
 export const conversionCSV = (c: Conversion) =>
   conversionGrid(c)
-    .map((row) => row.map((cell) => csvCell(cell)).join(','))
+    .map((row) => row.map((cell) => csvCellExact(cell)).join(','))
     .join('\n') + '\n'
 
 // ---- presets ----
