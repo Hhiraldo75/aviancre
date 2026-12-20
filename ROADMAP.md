@@ -40,4 +40,7 @@
    - [ ] Value-add capex funding: optional future-funding loan for the renovation budget (share of capex funded, same rate), instead of 100% equity
 5. **Rent estimation engine** with comps and confidence ranges; **rent roll import** (CSV/Excel)
    - [x] T-12 import: Yardi/AppFolio/plain 12-month statements mapped to categories with a totals check; Year-1 opex and other income from actuals; T-12 check in the Investment view (NOI bridge, taxes vs tax roll, ratios vs benchmark, price/IRR effect); in the analyst export and memo
+   - [x] Offering-memorandum PDFs: page picker with suggestions, tables rebuilt from text positions with unclear rows flagged, then the same mapping and totals checks as CSV/Excel, for rent rolls and T-12s; `--pages` / `--t12-pages` on the CLI. Scanned pages go to `/convert-rent-roll`
+   - [x] Commercial rent roll converter (one row per tenant) with missing lease terms and starting vs current rent settled by the analyst
+   - [ ] Presets for commercial rent roll layouts; annual-only T-12s
 6. **Deploy** to Vercel or Netlify for a public portfolio link

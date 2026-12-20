@@ -52,7 +52,7 @@ and an imported rent roll never leaves the user's machine.
 - **Base / Downside / Upside scenarios.** Run any property under three cases side by
   side (rents, vacancy, exit cap, rollover and costs move together) and compare returns,
   DSCR and max bid. Every case is a full engine run.
-- **T-12 import.** Load a trailing-12 operating statement (CSV or Excel, mapped through a
+- **T-12 import.** Load a trailing-12 operating statement (CSV, Excel or PDF, mapped through a
   screen) to replace the placeholder Year-1 expenses and other income with the
   property's actuals, with a check of the T-12 against the model. T-12s stay in the
   browser, like rent rolls.
@@ -62,10 +62,13 @@ and an imported rent roll never leaves the user's machine.
 - **Sensitivity grids and max bid.** Exit cap × rent growth and price × exit cap grids,
   every cell a full engine run. Max bid solves for the price that hits the target
   levered IRR.
-- **Rent roll import.** Load a rent roll from CSV or Excel. Yardi "Rent Roll with Lease
-  Charges" reports and plain apartment unit tables are converted automatically through a
-  mapping screen, checked against the file's own totals, and nothing is guessed
-  silently.
+- **Rent roll import.** Load a rent roll from CSV, Excel or PDF. Yardi "Rent Roll with
+  Lease Charges" reports, plain apartment unit tables and commercial rent rolls are
+  converted through a mapping screen, checked against the file's own totals, and nothing
+  is guessed silently.
+- **Offering-memorandum PDFs.** Pick the rent roll or T-12 pages (the likely ones are
+  suggested) and the table is rebuilt from the text on the page, with every unclear row
+  flagged for you to settle. The PDF is read in the browser and never uploaded.
 - **AI analyst memo.** A Claude Code skill runs the tests, exports the engine's results
   as JSON, reviews a 12-point checklist and writes an investment committee memo, shown
   in the app's *Analyst memo* tab. Every number in the memo is quoted from the engine;
