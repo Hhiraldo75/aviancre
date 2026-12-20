@@ -1,0 +1,100 @@
+AVIANCRE underwriting: Commercial VA Check
+Analysis start 2026-11-01; losses and costs are positive amounts
+
+Line,Year 0,Year 1,Year 2,Year 3,Year 4,Year 5,Year 6,Year 7,Year 8,Year 9,Year 10,"Year 11 (forward, raw)",Year 11 (normalized for sale)
+Occupancy,,0.8519,0.9555,0.9089,0.9606,1,1,0.9519,0.9043,0.9207,0.9606,1,
+Gross potential rent,,1476565.7274,1494337.412,1527833.5443,1545108.2068,1578957.5444,1618431.483,1667088.1844,1720678.4428,1780445.4188,1836928.3712,1882044.0475,1882044.0475
+Less: absorption & turnover vacancy,,219300,66239.3,138326.425,61957.6209,0,0,82747.8241,170841.7786,144665.1433,73980.6395,0,0
+Less: free rent,,137700,98628,96024.84,142623.1524,0,0,89315.1118,77359.0661,202889.8318,140150.3747,0,0
+Expense recoveries,,253981.8895,248832.7963,230269.2322,277228.8948,292685.8386,314206.1298,323577.9192,303084.6963,265640.6658,324739.3507,346097.0594,346097.0594
+Other income,,0,0,0,0,0,0,0,0,0,0,0,0
+Less: general vacancy,,0,73214.3167,2321.7971,83829.3472,149731.4706,154611.009,76505.4641,0,19021.7435,98952.7782,178251.2886,178251.2886
+Less: credit loss,,13735.4762,15050.8859,15214.2971,15339.2698,17219.1191,17780.266,17420.977,17755.6229,16795.0937,18485.8393,20498.8982,20498.8982
+Effective gross income,,1359812.1407,1490037.7057,1506215.4172,1518587.7113,1704692.7932,1760246.3377,1724676.7265,1757806.6714,1662714.2723,1830098.0901,2029390.9202,2029390.9202
+Operating expenses (incl. mgmt),,670794.3642,693601.1312,713553.4625,733975.6413,760211.3341,783150.0569,803993.2486,827554.7354,847946.5794,876910.0485,907549.0466,907549.0466
+  of which management fee,,40794.3642,44701.1312,45186.4625,45557.6313,51140.7838,52807.3901,51740.3018,52734.2001,49881.4282,54902.9427,60881.7276,60881.7276
+Net operating income,,689017.7765,796436.5745,792661.9547,784612.0699,944481.4591,977096.2807,920683.4779,930251.936,814767.6929,953188.0416,1121841.8736,1121841.8736
+Tenant improvements,,785500,213500,732000,274500,0,0,335500,488000,732000,274500,0,0
+Leasing commissions,,170792.8389,45162.4777,158727.9361,61602.2648,0,0,82273.2265,123260.2521,190437.0894,73556.3258,0,0
+Capital reserves,,15000,15000,15000,15000,15000,15000,15000,15000,15000,15000,15000,15000
+Cash flow before debt,,-282275.0624,522774.0968,-113065.9814,433509.8051,929481.4591,962096.2807,487910.2514,303991.684,-122669.3965,590131.7158,1106841.8736,1106841.8736
+Debt service,,340455.8425,340455.8425,388296.2083,388296.2083,388296.2083,388296.2083,388296.2083,388296.2083,388296.2083,388296.2083,,
+Cash flow after debt,,-622730.9049,182318.2543,-501362.1897,45213.5968,541185.2507,573800.0724,99614.0431,-84304.5244,-510965.6048,201835.5075,,
+Net sale proceeds,,0,0,0,0,0,0,0,0,0,12564628.9844,,
+Loan payoff,,0,0,0,0,0,0,0,0,0,4352565.0185,,
+Unlevered cash flow,-8227682.8607,-282275.0624,522774.0968,-113065.9814,433509.8051,929481.4591,962096.2807,487910.2514,303991.684,-122669.3965,13154760.7002,,
+Levered cash flow,-3412664.5166,-622730.9049,182318.2543,-501362.1897,45213.5968,541185.2507,573800.0724,99614.0431,-84304.5244,-510965.6048,8413899.4734,,
+
+Metric,Value
+Purchase price,"$8,106,091"
+Price per SF,$135
+"Total cost (incl. closing, capex)","$8,227,683"
+Going-in cap rate,8.50%
+Loan amount,"$4,863,655"
+Equity required,"$3,412,665"
+Year-11 NOI (raw),"$1,121,842"
+"Year-11 NOI (normalized, used for sale)","$1,121,842"
+Exit value (gross),"$12,821,050"
+Net sale proceeds,"$12,564,629"
+Loan payoff at sale,"$4,352,565"
+Unlevered IRR,7.86%
+Levered IRR,8.52%
+Unlevered equity multiple,1.98x
+Levered equity multiple,2.38x
+NPV (unlevered),"$-92,331"
+Debt yield (year-1 NOI / loan),14.17%
+Minimum DSCR,2.02x
+DSCR by year,2.02 | 2.34 | 2.04 | 2.02 | 2.43 | 2.52 | 2.37 | 2.40 | 2.10 | 2.45
+Average cash-on-cash,-0.22%
+Cash-on-cash by year,-18.2% | 5.3% | -14.7% | 1.3% | 15.9% | 16.8% | 2.9% | -2.5% | -15.0% | 5.9%
+WALT (years),1.93
+In-place vs market rent,$24.30 vs $24.00/SF/yr (+1.2%)
+
+Warning
+28% of rentable SF rolls in year 2. That year's cash flow depends on renewals.
+43% of rentable SF rolls in year 8. That year's cash flow depends on renewals.
+"Cedarline Surveyors (suite 400) has a $25.75/SF renewal option, above the projected $24.72/SF market rent at its 2028-09-30 expiration. The model assumes renewal at market."
+
+Note
+
+Assumption,Value,Source,Source type
+scenario,base,,
+acquisition.purchasePrice,8106091.4884,Analyst input,imported
+acquisition.marketCapRate,0.085,Analyst input,imported
+acquisition.closingCostsPct,0.015,Analyst input,imported
+acquisition.analysisStartDate,2026-11-01,,
+acquisition.holdYears,10,Analyst input,imported
+acquisition.initialCapex,0,Analyst input,imported
+leasing.marketRent,24,Analyst input,imported
+leasing.marketRentGrowth,0.03,Analyst input,imported
+leasing.renewalProbability,0.65,Analyst input,imported
+leasing.downtimeMonths,9,Analyst input,imported
+leasing.newLease.termMonths,84,Analyst input,imported
+leasing.newLease.freeRentMonths,6,Analyst input,imported
+leasing.newLease.tiPerSF,50,Analyst input,imported
+leasing.newLease.leasingCommissionPct,0.06,Analyst input,imported
+leasing.renewal.termMonths,60,Analyst input,imported
+leasing.renewal.freeRentMonths,2,Analyst input,imported
+leasing.renewal.tiPerSF,20,Analyst input,imported
+leasing.renewal.leasingCommissionPct,0.03,Analyst input,imported
+leasing.newLeaseEscalationPct,0.025,Analyst input,imported
+leasing.vacantSpaceRecovery,base-year,,
+operating.generalVacancyPct,0.08,Analyst input,imported
+operating.creditLossPct,0.01,Analyst input,imported
+"operating.expenses[Operating expenses (taxes, insurance, CAM)].annualAmount",630000,Analyst input,imported
+"operating.expenses[Operating expenses (taxes, insurance, CAM)].recoverable",true,,
+operating.expenseGrowth,0.03,Analyst input,imported
+operating.managementFeePct,0.03,Analyst input,imported
+operating.capitalReservesPerYear,0.25,Analyst input,imported
+debt.enabled,true,,
+debt.ltv,0.6,Analyst input,imported
+debt.rate.type,fixed,,
+debt.rate.rate,0.07,Analyst input,imported
+debt.amortizationYears,30,Analyst input,imported
+debt.interestOnlyYears,2,Analyst input,imported
+debt.loanFeesPct,0.01,Analyst input,imported
+exit.exitCapRate,0.0875,Analyst input,imported
+exit.sellingCostsPct,0.02,Analyst input,imported
+exit.capForwardNOI,true,,
+discountRate,0.08,Analyst input,imported
+targetLeveredIRR,0.1,Analyst input,imported

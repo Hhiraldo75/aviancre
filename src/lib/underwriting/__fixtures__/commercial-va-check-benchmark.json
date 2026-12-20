@@ -1,0 +1,201 @@
+{
+  "_comment": "Frozen engine output for Commercial VA Check (fictional, commercial-va-check-rent-roll.csv), base scenario, as of 2026-10-04, plan off and on, matched by the independent Excel model (docs/validation/Commercial-ValueAdd-Excel-Check.xlsx) on Dec 19, 2026. loanScheduleByYear: sums of the monthly loan schedule (full precision; the same loan in both cases). asIs and valueAdd: UnderwritingMetrics fields; dollar amounts are whole dollars, rates, multiples and years full precision. outputs: convention 20h. Update only on purpose (see docs/UNDERWRITING.md).",
+  "analysisStartDate": "2026-11-01",
+  "loanScheduleByYear": [
+    {
+      "year": 1,
+      "interest": 340455.8425127898,
+      "principal": 0,
+      "payment": 340455.8425127898,
+      "endingBalance": 4863654.893039853
+    },
+    {
+      "year": 2,
+      "interest": 340455.8425127898,
+      "principal": 0,
+      "payment": 340455.8425127898,
+      "endingBalance": 4863654.893039853
+    },
+    {
+      "year": 3,
+      "interest": 338890.7238570954,
+      "principal": 49405.48446648702,
+      "payment": 388296.2083235825,
+      "endingBalance": 4814249.408573369
+    },
+    {
+      "year": 4,
+      "interest": 335319.19739027164,
+      "principal": 52977.01093331081,
+      "payment": 388296.2083235825,
+      "endingBalance": 4761272.397640057
+    },
+    {
+      "year": 5,
+      "interest": 331489.4849863809,
+      "principal": 56806.723337201576,
+      "payment": 388296.2083235825,
+      "endingBalance": 4704465.6743028555
+    },
+    {
+      "year": 6,
+      "interest": 327382.9223631568,
+      "principal": 60913.28596042567,
+      "payment": 388296.2083235825,
+      "endingBalance": 4643552.38834243
+    },
+    {
+      "year": 7,
+      "interest": 322979.49599585857,
+      "principal": 65316.71232772383,
+      "payment": 388296.2083235825,
+      "endingBalance": 4578235.6760147065
+    },
+    {
+      "year": 8,
+      "interest": 318257.7455804239,
+      "principal": 70038.46274315847,
+      "payment": 388296.2083235825,
+      "endingBalance": 4508197.213271548
+    },
+    {
+      "year": 9,
+      "interest": 313194.6594456746,
+      "principal": 75101.54887790782,
+      "payment": 388296.2083235825,
+      "endingBalance": 4433095.66439364
+    },
+    {
+      "year": 10,
+      "interest": 307765.5624048621,
+      "principal": 80530.64591872033,
+      "payment": 388296.2083235825,
+      "endingBalance": 4352565.01847492
+    }
+  ],
+  "loanScheduleTotal": {
+    "interest": 3276191.4770493037,
+    "principal": 511089.8745649355,
+    "payment": 3787281.3516142396
+  },
+  "asIs": {
+    "purchasePrice": 8106091,
+    "totalCost": 8227683,
+    "loanAmount": 4863655,
+    "equityRequired": 3412665,
+    "goingInCapRate": 0.08499999999999998,
+    "unleveredIRR": 0.07862653737992292,
+    "leveredIRR": 0.08524553140293564,
+    "unleveredEquityMultiple": 1.9782621805480176,
+    "equityMultiple": 2.3842564738520893,
+    "npv": -92331,
+    "averageCashOnCash": -0.0022093147092093223,
+    "cashOnCashByYear": [
+      -0.18247644967135304,
+      0.0534240190806728,
+      -0.1469122403648543,
+      0.013248766923685134,
+      0.15858143925478638,
+      0.16813843541082185,
+      0.029189521154522252,
+      -0.024703431574456942,
+      -0.14972629227424467,
+      0.05914308496832731
+    ],
+    "exitNOIRaw": 1121842,
+    "exitNOI": 1121842,
+    "exitValue": 12821050,
+    "sellingCosts": 256421,
+    "netSaleProceeds": 12564629,
+    "loanPayoff": 4352565,
+    "loanConstant": 0.07983629942150189,
+    "debtYield": 0.14166666666666664,
+    "minimumDSCR": 2.020653442141686,
+    "dscrByYear": [
+      2.023809523809523,
+      2.3393241503341375,
+      2.0413847410276476,
+      2.020653442141686,
+      2.4323736333661574,
+      2.5163683285704987,
+      2.371085419271846,
+      2.3957275813158456,
+      2.098314831376437,
+      2.454796161160388
+    ],
+    "walt": 1.9336205392492383
+  },
+  "valueAdd": {
+    "purchasePrice": 8106091,
+    "totalCost": 9757683,
+    "loanAmount": 4863655,
+    "equityRequired": 4942665,
+    "goingInCapRate": 0.08499999999999998,
+    "unleveredIRR": 0.07772769819433897,
+    "leveredIRR": 0.0821067190072407,
+    "unleveredEquityMultiple": 1.956957899401318,
+    "equityMultiple": 2.2165227170953137,
+    "npv": -179251,
+    "averageCashOnCash": 0.019448903606207914,
+    "cashOnCashByYear": [
+      -0.014332471421549753,
+      -0.09033869891429222,
+      -0.09333819596400532,
+      0.03703987794010342,
+      0.1305782825295788,
+      0.13771672430203732,
+      0.04843114759580577,
+      0.013958097467099358,
+      -0.04859011959393512,
+      0.07336439212123684
+    ],
+    "exitNOIRaw": 1280964,
+    "exitNOI": 1280964,
+    "exitValue": 14639591,
+    "sellingCosts": 292792,
+    "netSaleProceeds": 14346799,
+    "loanPayoff": 4352565,
+    "loanConstant": 0.07983629942150189,
+    "debtYield": 0.14166666666666664,
+    "minimumDSCR": 1.8441020609507954,
+    "dscrByYear": [
+      2.023809523809523,
+      1.8441020609507954,
+      1.9769453545702724,
+      2.375697067780395,
+      2.700775412025929,
+      2.7916414109626473,
+      2.660257776793488,
+      2.780845366455242,
+      2.5523763685010863,
+      2.8688616781539094
+    ],
+    "walt": 1.9336205392492383
+  },
+  "outputs": {
+    "completionMonth": 15,
+    "reserve": 1530000,
+    "spent": 1530000,
+    "unspent": 0,
+    "includedSF": 51000,
+    "addedLeasing": -282429.6497618286,
+    "returnOnCost": 0.13333333333333333,
+    "noiReturnOnCost": 0.12754578188262422,
+    "valueCreated": 570970.6300441949,
+    "npvChange": -86919.68046759907
+  },
+  "renewalShares": [
+    {
+      "share": 1,
+      "leveredIRR": 0.09327663238086353
+    },
+    {
+      "share": 0.5,
+      "leveredIRR": 0.0821067190072407
+    },
+    {
+      "share": 0,
+      "leveredIRR": 0.06947575758877944
+    }
+  ]
+}

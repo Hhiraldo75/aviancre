@@ -1,0 +1,130 @@
+AVIANCRE underwriting: Commercial VA Check
+Analysis start 2026-11-01; losses and costs are positive amounts
+
+Line,Year 0,Year 1,Year 2,Year 3,Year 4,Year 5,Year 6,Year 7,Year 8,Year 9,Year 10,"Year 11 (forward, raw)",Year 11 (normalized for sale)
+Occupancy,,0.8019,0.8542,0.9556,0.9606,1,1,0.9635,0.9684,0.9441,0.9606,1,
+Gross potential rent,,1513645.7274,1549182.7953,1614472.6155,1662962.0272,1699757.7103,1742251.6531,1815252.4749,1891129.6715,1956307.7491,2012266.9016,2061766.0412,2061766.0412
+Less: absorption & turnover vacancy,,331380,251256.4333,74791.2613,61957.6209,0,0,70298.0379,62254.6777,113447.1781,73980.6395,0,0
+  of which held for renovation,,87360,196560,0,0,0,0,0,0,0,0,0,0
+Less: free rent,,62700,132163.65,216756.4021,104878.9826,0,0,99363.0619,106175.0108,217865.3756,134391.3212,0,0
+Expense recoveries,,253981.8895,253252.8588,246538.3889,274393.8948,289850.8386,311371.1298,313429.3489,323499.939,305620.5178,325126.761,346484.4697,346484.4697
+Other income,,0,0,0,0,0,0,0,0,0,0,0,0
+Less: general vacancy,,0,89498.419,74089.6191,93030.8529,159168.6839,164289.8226,99996.508,114915.6911,67507.0833,113010.8535,192660.0409,192660.0409
+Less: credit loss,,13735.4762,13295.1715,14953.7372,16774.8847,18304.3986,18893.3296,18590.2422,19312.8423,18631.0863,20160.1085,22155.9047,22155.9047
+Effective gross income,,1359812.1407,1316221.9802,1480419.9848,1660713.581,1812135.4663,1870439.6306,1840433.9739,1911971.3886,1844477.5437,1995850.7398,2193434.5653,2193434.5653
+Operating expenses (incl. mgmt),,670794.3642,688386.6594,712779.5995,738239.4174,763434.6143,786455.8557,807465.966,832179.6769,853399.4776,881882.628,912470.3559,912470.3559
+  of which management fee,,40794.3642,39486.6594,44412.5995,49821.4074,54364.064,56113.1889,55213.0192,57359.1417,55334.3263,59875.5222,65803.037,65803.037
+Net operating income,,689017.7765,627835.3208,767640.3852,922474.1635,1048700.852,1083983.7749,1032968.0079,1079791.7117,991078.0661,1113968.1118,1280964.2094,1280964.2094
+Tenant improvements,,335500,549000,648000,274500,0,0,297000,459000,621000,274500,0,0
+Leasing commissions,,68902.5319,169893.3599,177683.5662,61602.2648,0,0,93292.8848,148505.3103,206946.5178,73556.3258,0,0
+Capital reserves,,15000,15000,15000,15000,15000,15000,15000,15000,15000,15000,15000,15000
+Renovation capex,,1147500,382500,0,0,0,0,0,0,0,0,0,0
+Funded from renovation reserve,,1147500,382500,0,0,0,0,0,0,0,0,0,0
+Cash flow before debt,,269615.2446,-106058.0391,-73043.1809,571371.8987,1033700.852,1068983.7749,627675.123,457286.4014,148131.5483,750911.786,1265964.2094,1265964.2094
+Debt service,,340455.8425,340455.8425,388296.2083,388296.2083,388296.2083,388296.2083,388296.2083,388296.2083,388296.2083,388296.2083,,
+Cash flow after debt,,-70840.5979,-446513.8816,-461339.3892,183075.6904,645404.6437,680687.5666,239378.9147,68990.1931,-240164.66,362615.5777,,
+Net sale proceeds,,0,0,0,0,0,0,0,0,0,14346799.1451,,
+Loan payoff,,0,0,0,0,0,0,0,0,0,4352565.0185,,
+Unspent reserve returned,,0,0,0,0,0,0,0,0,0,0,,
+Unlevered cash flow,-9757682.8607,269615.2446,-106058.0391,-73043.1809,571371.8987,1033700.852,1068983.7749,627675.123,457286.4014,148131.5483,15097710.9312,,
+Levered cash flow,-4942664.5166,-70840.5979,-446513.8816,-461339.3892,183075.6904,645404.6437,680687.5666,239378.9147,68990.1931,-240164.66,10356849.7044,,
+
+Metric,Value
+Purchase price,"$8,106,091"
+Price per SF,$135
+"Total cost (incl. closing, capex)","$9,757,683"
+Going-in cap rate,8.50%
+Loan amount,"$4,863,655"
+Equity required,"$4,942,665"
+Year-11 NOI (raw),"$1,280,964"
+"Year-11 NOI (normalized, used for sale)","$1,280,964"
+Exit value (gross),"$14,639,591"
+Net sale proceeds,"$14,346,799"
+Loan payoff at sale,"$4,352,565"
+Unlevered IRR,7.77%
+Levered IRR,8.21%
+Unlevered equity multiple,1.96x
+Levered equity multiple,2.22x
+NPV (unlevered),"$-179,251"
+Debt yield (year-1 NOI / loan),14.17%
+Minimum DSCR,1.84x
+DSCR by year,2.02 | 1.84 | 1.98 | 2.38 | 2.70 | 2.79 | 2.66 | 2.78 | 2.55 | 2.87
+Average cash-on-cash,1.94%
+Cash-on-cash by year,-1.4% | -9.0% | -9.3% | 3.7% | 13.1% | 13.8% | 4.8% | 1.4% | -4.9% | 7.3%
+WALT (years),1.93
+In-place vs market rent,$24.30 vs $24.00/SF/yr (+1.2%)
+Suites in the value-add plan,5 of 6
+SF in the value-add plan,51000
+Renovation reserve (in total cost),"$1,530,000"
+Renovation spend (drawn),"$1,530,000"
+Unspent reserve returned at sale,$0
+Renovation complete,month 15
+
+Warning
+28% of rentable SF rolls in year 2. That year's cash flow depends on renewals.
+30% of rentable SF rolls in year 7. That year's cash flow depends on renewals.
+38% of rentable SF rolls in year 9. That year's cash flow depends on renewals.
+"Value-add plan: suite 200 (Birchfield Media, 11,000 SF) re-leases in month 10, before the work is complete at the end of month 15, so it leases at market without the premium until its next roll, about month 79."
+
+Note
+"Value-add plan on: 5 of 6 suites (51,000 SF), work complete in month 15. The $1,530,000 renovation budget is funded with equity at closing (in total cost) and drawn as it is spent; anything left is returned at sale. The loan is LTV × price and funds none of the plan."
+
+Assumption,Value,Source,Source type
+scenario,base,,
+acquisition.purchasePrice,8106091.4884,Analyst input,imported
+acquisition.marketCapRate,0.085,Analyst input,imported
+acquisition.closingCostsPct,0.015,Analyst input,imported
+acquisition.analysisStartDate,2026-11-01,,
+acquisition.holdYears,10,Analyst input,imported
+acquisition.initialCapex,0,Analyst input,imported
+leasing.marketRent,24,Analyst input,imported
+leasing.marketRentGrowth,0.03,Analyst input,imported
+leasing.renewalProbability,0.65,Analyst input,imported
+leasing.downtimeMonths,9,Analyst input,imported
+leasing.newLease.termMonths,84,Analyst input,imported
+leasing.newLease.freeRentMonths,6,Analyst input,imported
+leasing.newLease.tiPerSF,50,Analyst input,imported
+leasing.newLease.leasingCommissionPct,0.06,Analyst input,imported
+leasing.renewal.termMonths,60,Analyst input,imported
+leasing.renewal.freeRentMonths,2,Analyst input,imported
+leasing.renewal.tiPerSF,20,Analyst input,imported
+leasing.renewal.leasingCommissionPct,0.03,Analyst input,imported
+leasing.newLeaseEscalationPct,0.025,Analyst input,imported
+leasing.vacantSpaceRecovery,base-year,,
+operating.generalVacancyPct,0.08,Analyst input,imported
+operating.creditLossPct,0.01,Analyst input,imported
+"operating.expenses[Operating expenses (taxes, insurance, CAM)].annualAmount",630000,Analyst input,imported
+"operating.expenses[Operating expenses (taxes, insurance, CAM)].recoverable",true,,
+operating.expenseGrowth,0.03,Analyst input,imported
+operating.managementFeePct,0.03,Analyst input,imported
+operating.capitalReservesPerYear,0.25,Analyst input,imported
+repositioning.enabled,true,,
+repositioning.budgetBasis,0,Analyst input,imported
+repositioning.budget,30,Analyst input,imported
+repositioning.startMonth,4,Analyst input,imported
+repositioning.durationMonths,12,Analyst input,imported
+repositioning.premiumBasis,0,Analyst input,imported
+repositioning.premium,4,Analyst input,imported
+repositioning.renewalShare,0.5,Analyst input,imported
+repositioning.holdVacant,1,Analyst input,imported
+repositioning.leaseUpAfterCompletion,6,Analyst input,imported
+repositioning.tiChangePerSF,-10,Analyst input,imported
+repositioning.downtimeChangeMonths,-4,Analyst input,imported
+repositioning.suites.s-100,1,Analyst input,imported
+repositioning.suites.s-200,1,Analyst input,imported
+repositioning.suites.s-400,1,Analyst input,imported
+repositioning.suites.s-500,0,Analyst input,imported
+repositioning.suites.s-600,1,Analyst input,imported
+repositioning.suites.s-300,1,Analyst input,imported
+debt.enabled,true,,
+debt.ltv,0.6,Analyst input,imported
+debt.rate.type,fixed,,
+debt.rate.rate,0.07,Analyst input,imported
+debt.amortizationYears,30,Analyst input,imported
+debt.interestOnlyYears,2,Analyst input,imported
+debt.loanFeesPct,0.01,Analyst input,imported
+exit.exitCapRate,0.0875,Analyst input,imported
+exit.sellingCostsPct,0.02,Analyst input,imported
+exit.capForwardNOI,true,,
+discountRate,0.08,Analyst input,imported
+targetLeveredIRR,0.1,Analyst input,imported
