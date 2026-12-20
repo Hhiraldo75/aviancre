@@ -31,6 +31,7 @@
 3. **Underwriting engine**
    - Lease-by-lease 10-year cash flow, rollover (renewal probability, downtime, TI/LC), debt, IRR, DSCR
    - Replaces the quick estimate in the Investment view; validated against a hand-built Excel model
+   - [ ] Lease-up pricing for imported deals with zero or negative Year-1 NOI: stabilized value less lease-up costs and entrepreneurial profit, with an all-cash or bridge-loan option
 4. **Live assumptions panel**: change rent growth, exit cap or interest rate and see results update
    - [x] Scenarios: Base, Downside and Upside side by side at the Base price (Investment view card, a switch in Full underwriting, `--scenario` on the CLI, a `scenarios` section in the analyst JSON); EST presets, editable and saved with assumption sets
    - [x] Value-add business plan (multifamily unit rent rolls, off by default): renovate units at their next roll at a set pace, re-lease at market + premium, funded by an equity reserve at closing; As-is vs Value-add card and pace by year in the Returns tab, `--value-add` on the CLI with a renovation schedule CSV, a `valueAdd` section in the analyst JSON, Downside premium/cost presets. Rules in `docs/UNDERWRITING.md` convention 19
