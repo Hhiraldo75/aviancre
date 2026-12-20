@@ -11,7 +11,8 @@
  * stops. Rows the rebuild wasn't sure of stop it too, unless --accept-flagged.
  * --escalation, --lease-type and --recovery fill in commercial lease terms the
  * file leaves blank; they never replace what it says. --rent-basis says whether
- * its rents are each lease's starting rent or what it pays now, and --month-one
+ * its rents are each lease's starting rent or what it pays now, --as-of the rent
+ * roll's date if the file has none, and --month-one
  * when month 1 is if its starts and ends are month numbers. A workbook's sheet
  * that reads as a rent roll is used, or the one named with --sheet.
  *
@@ -26,7 +27,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, dirname, extname, join, relative, resolve } from 'node:path'
 import { todayISO } from '../src/lib/metrics'
-import { text, type Cell } from '../src/lib/rentRollCells'
+import { parseDate, text, type Cell } from '../src/lib/rentRollCells'
 import {
   conversionCSV,
   conversionGrid,
@@ -59,8 +60,8 @@ import { PRIVATE_DIR } from './privateDeals'
 
 const USAGE =
   'Usage: npm run convert -- <file.csv|file.xlsx|file.pdf> [--pages 12-14] [--accept-flagged] [--name "Property name"] ' +
-  '[--escalation 3%] [--lease-type NNN] [--recovery net] [--rent-unit psf-yr|psf-mo|annual|monthly] [--rent-basis starting|current] [--month-one YYYY-MM] [--sheet name] [--allow-mismatch] [--dump]'
-const VALUE_FLAGS = ['name', 'pages', 'escalation', 'lease-type', 'recovery', 'rent-unit', 'rent-basis', 'month-one', 'sheet']
+  '[--escalation 3%] [--lease-type NNN] [--recovery net] [--rent-unit psf-yr|psf-mo|annual|monthly] [--rent-basis starting|current] [--as-of YYYY-MM-DD] [--month-one YYYY-MM] [--sheet name] [--allow-mismatch] [--dump]'
+const VALUE_FLAGS = ['name', 'pages', 'escalation', 'lease-type', 'recovery', 'rent-unit', 'rent-basis', 'as-of', 'month-one', 'sheet']
 const BOOL_FLAGS = ['allow-mismatch', 'dump', 'accept-flagged']
 const PRESETS_PATH = join(PRIVATE_DIR, 'rent-roll-presets.json')
 
@@ -120,7 +121,7 @@ if (layout === 'commercial') {
   convertLeases()
   process.exit(0)
 }
-for (const f of ['escalation', 'lease-type', 'recovery', 'rent-unit', 'rent-basis', 'month-one']) if (flag(f) !== undefined) fail(`--${f} is for commercial rent rolls; this is an apartment one.`)
+for (const f of ['escalation', 'lease-type', 'recovery', 'rent-unit', 'rent-basis', 'as-of', 'month-one']) if (flag(f) !== undefined) fail(`--${f} is for commercial rent rolls; this is an apartment one.`)
 
 let presets: RentRollPreset[] = []
 if (existsSync(PRESETS_PATH)) {
@@ -193,7 +194,10 @@ function convertLeases() {
   if (basis !== undefined && basis !== 'starting' && basis !== 'current') fail('--rent-basis must be starting or current.')
   const month = flag('month-one')
   if (month !== undefined && !/^\d{4}-(0[1-9]|1[0-2])(-01)?$/.test(month)) fail('--month-one must be a month, e.g. 2026-01.')
+  const date = flag('as-of')
+  if (date !== undefined && (!/^\d{4}-\d{2}-\d{2}$/.test(date) || parseDate(date) !== date)) fail('--as-of must be a date, e.g. 2026-09-30.')
   const c = convertCommercial(grid, {
+    asOf: date,
     monthOne: month?.slice(0, 7).concat('-01'),
     name: flag('name'),
     rentUnit: unit as RentUnit | undefined,

@@ -7,6 +7,10 @@
  *   docs/samples/fernhill-commons-om.pdf     cover, narrative, unit rent roll (4 pages), T-12 (2 pages), annual summary
  *   docs/samples/atwells-retail-row-om.pdf   cover with narrative, commercial rent roll
  *   docs/samples/scanned-rent-roll.pdf       one image and no text
+ *   docs/samples/harbor-point-om.pdf         page headings that count up ("Rent Roll | 3"), "Lease Term" over Lease Start,
+ *                                            escalations only in the notes, no date, sale comparables, a 12-year pro forma
+ *   docs/samples/harbor-point-type3.pdf      the same rent roll in a Type 3 font drawn at ten times its stated size, as in
+ *                                            some exported PDFs (the characters show as bars; only the text matters)
  *
  * The tables have what makes real ones awkward: headers repeated on each page,
  * headings over two columns, wrapped cells, "$" set apart from its number,
@@ -14,7 +18,20 @@
  */
 import { readFileSync, writeFileSync } from 'node:fs'
 import { deflateSync } from 'node:zlib'
-import { PDFDocument, rgb, StandardFonts, type PDFFont, type PDFPage } from 'pdf-lib'
+import {
+  beginText,
+  endText,
+  PDFDocument,
+  PDFName,
+  PDFOperator,
+  PDFOperatorNames,
+  rgb,
+  setFontAndSize,
+  setTextMatrix,
+  StandardFonts,
+  type PDFFont,
+  type PDFPage,
+} from 'pdf-lib'
 import { parseCSV } from '../src/lib/csv'
 
 const OUT = 'docs/samples'
@@ -312,6 +329,122 @@ async function atwells() {
   return b.doc.save()
 }
 
+// ---- Harbor Point Shops: awkward layouts found in real memoranda, with invented figures ----
+
+type Draw = (page: PDFPage, text: string, x: number, y: number, size: number) => void
+
+const HARBOR_X = [14, 46, 140, 184, 232, 288, 344, 400, 446, 498, 546, 606, 660]
+const HARBOR_TENANTS: [string, string, number, string, string, number][] = [
+  ['110', 'Lantern Books', 2400, '03/01/22', '02/28/29', 24],
+  ['120', 'Quahog & Co', 3100, '07/01/21', '06/30/31', 27.5],
+  ['130', 'Tidewater Yoga', 1850, '01/01/24', '12/31/28', 22],
+  ['140', 'Ocean State Optical', 1600, '05/01/20', '04/30/30', 30],
+  ['150', 'Bright Anchor Gym', 8200, '09/01/23', '08/31/33', 16.25],
+]
+
+/** A page heading with its own section and number, so no two read the same. */
+function headedPage(doc: PDFDocument, draw: Draw, section: string, n: number): PDFPage {
+  const page = doc.addPage([792, 612])
+  draw(page, 'Harbor Point Shops', 50, 600, 10)
+  draw(page, `${section} |`, 640, 600, 10)
+  draw(page, String(n), 744, 600, 10)
+  return page
+}
+
+function harborRentRoll(page: PDFPage, draw: Draw) {
+  const row = (cells: string[], y: number) => cells.forEach((c, i) => c && draw(page, c, HARBOR_X[i], y, 7))
+  row(['', '', '', '', 'Lease Term', '', 'Rental Rates'], 573)
+  row(['Suite', 'Tenant Name', 'Square', '% of GLA', 'Lease Start', 'Lease End', 'Begin Date', 'Monthly', 'Monthly', 'Annual Base', 'Annual', 'Lease Type', 'Notes'], 562)
+  row(['', '', 'Feet', '', '', '', '', 'Rent', 'PSF', 'Rent', 'PSF'], 555)
+  const sf = HARBOR_TENANTS.reduce((s, t) => s + t[2], 0)
+  const rent = HARBOR_TENANTS.reduce((s, t) => s + t[2] * t[5], 0)
+  const usd = (n: number, d = 0) => `$${n.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d })}`
+  HARBOR_TENANTS.forEach(([suite, tenant, feet, start, end, psf], i) => {
+    const share = `${((feet / sf) * 100).toFixed(2)}%`
+    row([suite, tenant, int(feet), share, start, end, 'CURRENT', usd((feet * psf) / 12), usd(psf / 12, 2), usd(feet * psf), usd(psf, 2), 'NNN', '2.5% annual rent increase'], 544 - 14 * i)
+  })
+  row(['', 'Totals', int(sf), '', '', '', '', usd(rent / 12), '', usd(rent)], 544 - 14 * HARBOR_TENANTS.length)
+}
+
+async function harbor() {
+  const b = await book('Harbor Point Shops')
+  const draw: Draw = (page, text, x, y, size) => page.drawText(text, { x, y, size, font: b.font })
+  const grid = (page: PDFPage, rows: string[][], x: (i: number) => number, size: number) =>
+    rows.forEach((r, k) => r.forEach((c, i) => c && draw(page, c, x(i), 560 - 16 * k, size)))
+  const cover = b.doc.addPage([792, 612])
+  draw(cover, 'Harbor Point Shops', 60, 400, 28)
+  draw(cover, 'Offering memorandum (fictional sample data)', 60, 370, 12)
+  draw(headedPage(b.doc, draw, 'Location', 2), 'A fictional neighborhood center used to test the PDF import.', 50, 540, 10)
+  harborRentRoll(headedPage(b.doc, draw, 'Rent Roll', 3), draw)
+
+  const comps = ['Alder Court', 'Birch Landing', 'Cedar Wharf', 'Dogwood Place', 'Elm Yard'].map((name, i) => [
+    String(i + 1),
+    name,
+    String(80 + 20 * i),
+    int(60_000 + 15_000 * i),
+    '750',
+    `$${int(20_000_000 + 5_000_000 * i)}`,
+    '$250,000',
+    `$${(2.1 + i / 10).toFixed(2)}`,
+    `5.${i}0%`,
+    String(2008 + i),
+  ])
+  const labels = ['Comp', 'Name', 'Units', 'RSF', 'Ave Unit SF', 'Sale Price', '$/Unit', 'Rent / SF', 'Cap Rate', 'Built']
+  grid(headedPage(b.doc, draw, 'Sale Comparables', 4), [labels, ...comps], (i) => 40 + 72 * i, 8)
+
+  const years = Array.from({ length: 12 }, (_, i) => i)
+  const grown = (label: string, first: number) => [label, ...years.map((i) => int(first * 1.03 ** i))]
+  const proForma = [
+    ['Period', ...years.map((i) => `Year ${i + 1}`)],
+    grown('Gross Potential Rent', 366_000),
+    grown('Total Income', 480_000),
+    grown('Real Estate Taxes', 52_000),
+    grown('Insurance', 11_000),
+    grown('Repairs', 24_000),
+    grown('Total Operating Expenses', 120_000),
+    grown('Net Operating Income', 360_000),
+  ]
+  grid(headedPage(b.doc, draw, 'Pro Forma', 5), proForma, (i) => (i ? 92 + 54 * i : 30), 7)
+  return b.doc.save()
+}
+
+/** The same rent roll in a Type 3 font whose characters are ten times the stated size, set slightly apart, with gaps for spaces. */
+async function harborType3() {
+  const { doc, font } = await book('Harbor Point Shops')
+  const { context } = doc
+  const em = 2048
+  const codes = Array.from({ length: 94 }, (_, i) => i + 33)
+  const width = (code: number) => Math.round(font.widthOfTextAtSize(String.fromCharCode(code), 1) * em)
+  const hex = (n: number, digits: number) => n.toString(16).padStart(digits, '0')
+  const unicode = codes.map((c) => `<${hex(c, 2)}> <${hex(c, 4)}>`).join(' ')
+  const cmap =
+    '/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /T3 def 1 begincodespacerange <00> <ff> endcodespacerange ' +
+    `${codes.length} beginbfchar ${unicode} endbfchar endcmap end end`
+  const type3 = context.register(
+    context.obj({
+      Type: 'Font',
+      Subtype: 'Type3',
+      FontBBox: [0, -450, em, 1560],
+      FontMatrix: [10 / em, 0, 0, 10 / em, 0, 0],
+      FirstChar: codes[0],
+      LastChar: codes[codes.length - 1],
+      Widths: codes.map(width),
+      Encoding: { Type: 'Encoding', Differences: [codes[0], ...codes.map((c) => PDFName.of(`g${c}`))] },
+      CharProcs: Object.fromEntries(codes.map((c) => [`g${c}`, context.register(context.stream(`${width(c)} 0 d0 100 0 ${width(c) - 200} 1000 re f`))])),
+      Resources: {},
+      ToUnicode: context.register(context.stream(cmap)),
+    }),
+  )
+  const draw: Draw = (page, text, x, y, size) => {
+    page.node.setFontDictionary(PDFName.of('T3'), type3)
+    const shown = [...text].map((c) => (c === ' ' ? '-2780' : `<${hex(c.charCodeAt(0), 2)}> -250`)).join(' ')
+    page.pushOperators(beginText(), setFontAndSize('T3', size / 10), setTextMatrix(1, 0, 0, 1, x, y), PDFOperator.of(PDFOperatorNames.ShowTextAdjusted, [`[${shown}]`]), endText())
+  }
+  draw(headedPage(doc, draw, 'Location', 1), 'A fictional neighborhood center.', 50, 540, 10)
+  harborRentRoll(headedPage(doc, draw, 'Rent Roll', 2), draw)
+  return doc.save()
+}
+
 // ---- A scan: one gray picture with bars where the text would be ----
 
 async function scanned() {
@@ -358,6 +491,8 @@ for (const [name, bytes] of [
   ['fernhill-commons-om.pdf', await fernhill()],
   ['atwells-retail-row-om.pdf', await atwells()],
   ['scanned-rent-roll.pdf', await scanned()],
+  ['harbor-point-om.pdf', await harbor()],
+  ['harbor-point-type3.pdf', await harborType3()],
 ] as const) {
   writeFileSync(`${OUT}/${name}`, bytes)
   console.log(`Wrote ${OUT}/${name} (${Math.round(bytes.length / 1024)} KB)`)

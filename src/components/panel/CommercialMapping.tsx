@@ -101,8 +101,20 @@ export default function CommercialMapping({
               <select className={`${INPUT} ${c.rentBasis ? '' : 'border-red-400'}`} value={c.rentBasis ?? ''} onChange={(e) => setOptions((o) => ({ ...o, rentBasis: e.target.value as RentBasis }))}>
                 {!c.rentBasis && <option value="">Choose…</option>}
                 <option value="starting">what each lease started at</option>
-                <option value="current">what each lease pays now</option>
+                <option value="current">what each lease paid at the rent roll’s date</option>
               </select>
+            </label>
+          )}
+          {c.rentBasisMatters && c.rentBasis === 'current' && (!c.asOf || options.asOf) && (
+            <label className="flex items-center gap-2">
+              <span className="w-28 shrink-0 text-slate-300">Rent roll date</span>
+              <input
+                type="date"
+                title="The file gives no date. Blank: rents are taken as of today."
+                className={INPUT}
+                value={options.asOf ?? ''}
+                onChange={(e) => setOptions((o) => ({ ...o, asOf: e.target.value || undefined }))}
+              />
             </label>
           )}
         </div>

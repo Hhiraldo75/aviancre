@@ -40,6 +40,13 @@ const T12_WORDS = [
   /\b(repairs|utilities|management fee)/,
 ]
 
+/** What a rent roll says that a table of sales, comparables or a unit mix doesn't: who leases, or until when. */
+const LEASE_WORDS = [RENT_ROLL_WORDS[0], RENT_ROLL_WORDS[1], RENT_ROLL_WORDS[4], /\bvacant\b/]
+/** Tables with units, SF and rents that are never a rent roll, unless the page also speaks of leases. */
+const OTHER_TABLES = /\b(comparables?|comps|cap rate|pro.?forma|unit mix|stacking plan)\b/
+/** A pro forma's columns ("Year 1", "Yr 2"): as many amounts across as a T-12, but years. */
+const YEAR_COLUMN = /^(year|yr)\.?\s*\d{1,2}$/i
+
 const SUGGESTED = 0.55
 /** A page running on from the table, perhaps with no header of its own. */
 const CONTINUES = 0.4
@@ -60,11 +67,13 @@ export function scorePage(page: PdfPage): PageScore {
   const share = (words: RegExp[]) => words.filter((w) => w.test(lower)).length / words.length
   const table = alike < 3 ? 0 : 0.3 * Math.min(1, shape / 0.5) + 0.2 * Math.min(1, numeric / 0.5)
   const t12Words = share(T12_WORDS)
-  const monthly = months >= 12 || wide >= 3
+  const years = Math.max(0, ...lines.map((l) => l.fragments.filter((f) => YEAR_COLUMN.test(f.text)).length))
+  const monthly = months >= 12 || (wide >= 3 && years < 3)
+  const leases = LEASE_WORDS.some((w) => w.test(lower))
   return {
     page: page.page,
     scanned: page.scanned,
-    rentRoll: table && !monthly ? table + 0.5 * Math.min(1, share(RENT_ROLL_WORDS) / 0.7) * (t12Words > 0.5 ? 0.3 : 1) : 0,
+    rentRoll: table && !monthly && years < 3 && (leases || !OTHER_TABLES.test(lower)) ? table + 0.5 * Math.min(1, share(RENT_ROLL_WORDS) / 0.7) * (t12Words > 0.5 || !leases ? 0.3 : 1) : 0,
     t12: monthly ? 0.3 + (months >= 12 ? 0.3 : 0.1) + 0.4 * Math.min(1, t12Words / 0.5) : 0,
     annualOnly: !monthly && t12Words >= 0.5 && lines.filter((l) => valueCount(l) >= 1 && l.fragments.length >= 2).length >= 6,
     preview: all.replace(/\s+/g, ' ').slice(0, 90),

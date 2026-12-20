@@ -227,15 +227,39 @@ const runningKey = (l: Line) => lineText(l).toLowerCase().replace(/\d+/g, '#')
 /** Lines this close to the top or bottom edge (share of the page height) can be a running header or footer. */
 const MARGIN = 0.1
 
+/** The number at the end or start of a page heading ("Rent Roll | 3"), with nothing else in it an amount. */
+function headingNumber(l: Line): { at: 'start' | 'end'; n: number } | null {
+  if (l.fragments.filter((f) => isValue(f.text)).length > 1) return null
+  const t = lineText(l)
+  const end = /[^\d.,$/-]\s+(\d{1,4})$/.exec(t)
+  if (end) return { at: 'end', n: Number(end[1]) }
+  const start = /^(\d{1,4})\s+[^\d.,$%/-]/.exec(t)
+  return start ? { at: 'start', n: Number(start[1]) } : null
+}
+
+/** Page headings that name each page's own section, so they never read the same, but count up with the pages from the same spot. */
+function numbersPages(l: Line, page: PdfPage, document: Map<number, Line[]>): boolean {
+  const mine = headingNumber(l)
+  if (!mine) return false
+  return [...document].some(
+    ([n, lines]) =>
+      n !== page.page &&
+      lines.some((o) => {
+        const other = Math.abs(o.y - l.y) <= 2 ? headingNumber(o) : null
+        return other?.at === mine.at && other.n - mine.n === n - page.page
+      }),
+  )
+}
+
 /** Takes the running headers, footers and page numbers off a page's edges. `others` are the document's other pages. */
-function stripMargins(page: PdfPage, lines: Line[], others: Map<number, Set<string>>, chosen: Set<number>, drop: (l: Line, reason: string) => void): Line[] {
-  const repeated = (l: Line, anywhere: boolean) => [...others].some(([n, keys]) => n !== page.page && (anywhere || !chosen.has(n)) && keys.has(runningKey(l)))
+function stripMargins(page: PdfPage, lines: Line[], document: Map<number, Line[]>, chosen: Set<number>, drop: (l: Line, reason: string) => void): Line[] {
+  const repeated = (l: Line, anywhere: boolean) => [...document].some(([n, others]) => n !== page.page && (anywhere || !chosen.has(n)) && others.some((o) => runningKey(o) === runningKey(l)))
   return lines.filter((l) => {
     const top = l.y < MARGIN * page.height
     const bottom = l.y > (1 - MARGIN) * page.height
     if ((!top && !bottom) || l.fragments.length > 3) return true
     // At the top, a line repeated only on the table's own pages may be the report's title, which names the property.
-    const reason = PAGE_MARK.test(lineText(l)) ? 'page number' : repeated(l, bottom) ? 'repeated on other pages' : null
+    const reason = PAGE_MARK.test(lineText(l)) ? 'page number' : repeated(l, bottom) ? 'repeated on other pages' : numbersPages(l, page, document) ? 'page heading' : null
     if (reason) drop(l, reason)
     return !reason
   })
@@ -251,8 +275,8 @@ export function rebuildTable(pages: PdfPage[], kind: PdfTableKind, document: Pdf
 
   // ---- the columns, from every page with the same header ----
   const chosen = new Set(pages.map((p) => p.page))
-  const keys = new Map(document.map((p) => [p.page, new Set(pageLines(p).map(runningKey))]))
-  const lines = pages.map((p) => stripMargins(p, pageLines(p), keys, chosen, drop))
+  const all = new Map(document.map((p) => [p.page, pageLines(p)]))
+  const lines = pages.map((p) => stripMargins(p, pageLines(p), all, chosen, drop))
   const parts = lines.map(findHeader)
   const first = parts.findIndex((p) => p.header.length)
   if (first < 0) {

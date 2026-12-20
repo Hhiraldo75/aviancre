@@ -69,7 +69,9 @@ export interface CommercialOptions {
   rentBasis?: RentBasis
   /** The first day of month 1, when the file gives starts and ends as month numbers of an analysis. */
   monthOne?: ISODate
-  /** The date of current rents when the file gives no as-of date. */
+  /** The rent roll's date, when the file doesn't give one (or gives the wrong one). */
+  asOf?: ISODate
+  /** The date of current rents when neither the file nor `asOf` gives one. */
   today?: ISODate
   /** One value for every lease whose file cell is blank or unreadable. */
   fill?: Partial<Record<FillTerm, string>>
@@ -171,7 +173,7 @@ const FIELDS: { key: CommercialField; label: string; required?: boolean; match: 
 /** A rent column's unit, from its whole header ("Rent ($/SF/yr)", "Monthly Base Rent"); null when it doesn't say. Undefined when it isn't in-place rent. */
 function rentColumn(header: string): RentUnit | null | undefined {
   const h = header.toLowerCase().replace(/\s+/g, ' ')
-  if (!/\b(rent|rate|rents|rental|psf)\b/.test(h) || /renew|option|market|free|abat|increase|escalat|bump|step|future|next|asking|\binc\b|start date|commence|roll|%/.test(h)) return undefined
+  if (!/\b(rent|rate|rents|rental|psf)\b/.test(h) || /renew|option|market|free|abat|increase|escalat|bump|step|future|next|asking|\binc\b|\bdate\b|commence|roll|%/.test(h)) return undefined
   const psf = /psf|\/ ?s\.?f|per s\.?f|\bsf\b|sq\.? ?ft|square f/.test(h)
   const monthly = /month|\bmo\b|\/ ?mo/.test(h)
   if (psf) return monthly ? 'psf-mo' : 'psf-yr'
@@ -195,12 +197,16 @@ interface CommercialLayout {
   maybeAnnual?: number
 }
 
+/** A heading over the lease dates, joined to the label below it ("Lease Term" over "Lease Start"). */
+const DATES_HEADING = /^(lease )?(term|dates?) (?=lease |start|end|expir|commenc)/
+
 function matchHeader(columns: string[]): Pick<CommercialLayout, 'detected' | 'maybeAnnual'> {
   const detected: CommercialLayout['detected'] = {}
   const keys = columns.map(headerKey)
   for (const f of FIELDS) {
     const at = keys.findIndex((k, i) => k && f.match.test(k) && !Object.values(detected).includes(i))
-    if (at >= 0) detected[f.key] = at
+    const under = at >= 0 || (f.key !== 'start' && f.key !== 'end') ? at : keys.findIndex((k) => DATES_HEADING.test(k) && f.match.test(k.replace(DATES_HEADING, '')))
+    if (under >= 0) detected[f.key] = under
   }
   const rents = columns.flatMap((c, i) => {
     const unit = Object.values(detected).includes(i) ? undefined : rentColumn(c)
@@ -298,7 +304,7 @@ export function readEscalation(c: Cell): [type: string, value: string | number] 
   if (typeof c === 'number') return c > 0 && c < 0.2 ? ['fixed % per year', c] : null
   const s = text(c)
     .toLowerCase()
-    .replace(/\b(fixed|annual|annually|yearly|per|a|each|year|yr|increases?|bumps?|escalations?)\b|[/.](?=\s|$)/g, ' ')
+    .replace(/\b(fixed|annual|annually|yearly|per|a|each|year|yr|rent|increases?|bumps?|escalations?)\b|[/.](?=\s|$)/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
   if (/^(none|flat|no|0|0(\.0+)?%)$/.test(s)) return ['none', '']
@@ -357,6 +363,15 @@ function yearsRent(rows: Cell[][], sf: number | null, rent: number | null, colum
   return full.length >= 2 && full.every(([a, b, c]) => Math.abs(a * b - c) <= Math.max(2, 0.01 * c))
 }
 
+/** A notes column that holds nothing but annual increases ("2.5% annual rent increase"), or -1. Other notes on any row leave it to the analyst. */
+function notesEscalation(layout: CommercialLayout, grid: Cell[][], used: number[]): number {
+  return layout.columns.findIndex((label, i) => {
+    if (used.includes(i) || !/\b(notes?|comments?|remarks?)\b/.test(headerKey(label))) return false
+    const notes = grid.slice(layout.headerEnd + 1).flatMap((r) => (text(r[i]) ? [text(r[i])] : []))
+    return notes.length > 0 && notes.every((t) => /\b(annual|annually|yearly|per year|a year)\b/i.test(t) && /increase|escalat|bump/i.test(t) && readEscalation(t) !== null)
+  })
+}
+
 export function convertCommercial(grid: Cell[][], opts: CommercialOptions = {}): CommercialConversion | null {
   const layout = commercialLayout(grid)
   if (!layout) return null
@@ -383,6 +398,15 @@ export function convertCommercial(grid: Cell[][], opts: CommercialOptions = {}):
     annualField.provenance = 'detected'
     flags.push(`“${layout.columns[layout.maybeAnnual]}” is the year's rent: it equals $/SF × SF on every row.`)
   }
+  const escalationField = fields.find((f) => f.key === 'escalation')!
+  if (escalationField.provenance === null) {
+    const notes = notesEscalation(layout, grid, fields.flatMap((f) => (f.column === null ? [] : [f.column])))
+    if (notes >= 0) {
+      escalationField.column = notes
+      escalationField.provenance = 'detected'
+      flags.push(`Escalations are read from “${layout.columns[notes]}”, where every note is an annual increase.`)
+    }
+  }
   const rentAt = col('rent')
   const headerUnit = rentAt === null ? null : (rentColumn(layout.columns[rentAt] ?? '') ?? null)
   const rentUnit = opts.rentUnit ?? headerUnit
@@ -403,6 +427,7 @@ export function convertCommercial(grid: Cell[][], opts: CommercialOptions = {}):
     if (m) asOf = parseDate(m[1].trim())
     else if (!/^(commercial |tenant )?rent roll\b/i.test(t) && !rawName) rawName = t
   }
+  if (opts.asOf) asOf = opts.asOf
   const given = (opts.name ?? rawName).trim()
   const isSample = SAMPLE_SUFFIX.test(given)
   const name = given.replace(SAMPLE_SUFFIX, '').replace(/[:,\-–—\s]*rent roll\s*$/i, '').trim()
@@ -646,7 +671,7 @@ export function convertCommercial(grid: Cell[][], opts: CommercialOptions = {}):
     }
     if (escalated.length) {
       flags.push(
-        `Rents are current as of ${rentDate}${asOf ? '' : ' (today: the file gives no as-of date)'}; the starting rent of ${escalated.length} lease${escalated.length === 1 ? '' : 's'} is worked back from it with the lease's escalation.`,
+        `Rents are current as of ${rentDate}${opts.asOf ? ' (yours)' : asOf ? '' : ' (today: the file gives no date, so enter the rent roll’s if it is older)'}; the starting rent of ${escalated.length} lease${escalated.length === 1 ? '' : 's'} is worked back from it with the lease's escalation.`,
       )
     }
   }

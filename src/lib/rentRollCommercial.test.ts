@@ -22,6 +22,7 @@ describe('reading lease terms', () => {
     expect(readEscalation('2.5% annually')).toEqual(['fixed % per year', 0.025])
     expect(readEscalation('$0.50/SF/yr')).toEqual(['fixed $/SF per year', 0.5])
     expect(readEscalation('Flat')).toEqual(['none', ''])
+    expect(readEscalation('2.5% annual rent increase')).toEqual(['fixed % per year', 0.025])
     for (const s of ['', 'CPI', '3', 'See abstract', '10% every 5 years']) expect(readEscalation(s), s).toBeNull()
   })
 
@@ -134,6 +135,15 @@ describe('converting a commercial rent roll', () => {
     const lease = property?.rentRoll.kind === 'commercial' ? property.rentRoll.leases[0] : null
     expect(lease?.startingRentPerSF).toBe(50_000 / 3_000)
     expect(lease?.escalation).toEqual({ type: 'steps', steps: [{ effectiveDate: '2027-01-01', annualRentPerSF: 55_000 / 3_000 }] })
+  })
+
+  it('takes escalations from a notes column only when every note is one', () => {
+    const notes = (second: string) => {
+      const head = 'Tenant,Suite,SF,Lease Start,Lease Expiration,Starting Annual Rent,Lease Type,Notes'
+      return convertCommercial(parseCSV(['Harbor Plaza', head, 'Cafe,101,"2,000",1/1/2022,12/31/2031,"$50,000",NNN,3% annual increase', `Dental,102,"3,000",7/1/2020,6/30/2028,"$66,000",NNN,${second}`].join('\n')))!
+    }
+    expect(notes('2% annual increase').leases.map((l) => l.escalation?.[1])).toEqual([0.03, 0.02])
+    expect(notes('Two 5-year options').leases.map((l) => l.escalation)).toEqual([null, null])
   })
 
   it('reads a date and a rent under a lease as its next rent step', () => {

@@ -1,4 +1,4 @@
-import { pageGlyphs, splitRuns } from './glyphs'
+import { pageGlyphs, singleCharacters, sizeFactor, splitRuns } from './glyphs'
 
 /**
  * Reads a PDF's text with positions, page by page, with pdf.js. pdf.js is
@@ -68,7 +68,7 @@ export async function readPage(doc: PdfDocument, pageNumber: number): Promise<Pd
   const page = await doc.getPage(pageNumber)
   const viewport = page.getViewport({ scale: 1 })
   const content = await page.getTextContent()
-  const items: PdfText[] = []
+  const byFont = new Map<string, PdfText[]>()
   let rotated = 0
   let chars = 0
   for (const item of content.items) {
@@ -80,16 +80,23 @@ export async function readPage(doc: PdfDocument, pageNumber: number): Promise<Pd
       rotated++
       continue
     }
-    items.push({ text: clean(item.str), x, x2: x + item.width, y, size })
+    byFont.set(item.fontName, [...(byFont.get(item.fontName) ?? []), { text: clean(item.str), x, x2: x + item.width, y, size }])
   }
+  // Fonts that state a size far from the one they are drawn at are measured together: one with a few wide capitals says little.
+  const fonts = [...byFont.values()]
+  const misfits = fonts.filter((runs) => sizeFactor(runs) !== 1)
+  const factor = sizeFactor(misfits.flat())
+  const resized = misfits.flat().map((t) => ({ ...t, size: t.size * factor }))
+  const items = fonts.filter((runs) => !misfits.includes(runs)).flat()
   const { OPS } = pdfjs
-  const cut = items.filter((t) => /\d/.test(t.text)).length >= TABLE_MIN_NUMBERS
+  const cut = resized.length > 0 || items.filter((t) => /\d/.test(t.text)).length >= TABLE_MIN_NUMBERS
   const sparse = chars < SCANNED_MAX_CHARS
   // The operators decode the page's pictures too, so only pages that need them pay for it.
   const operators = cut || sparse ? await page.getOperatorList() : null
   const pictures: number[] = [OPS.paintImageXObject, OPS.paintInlineImageXObject, OPS.paintImageMaskXObject]
   const scanned = sparse && operators !== null && operators.fnArray.some((fn: number) => pictures.includes(fn))
-  const runs = cut && operators ? splitRuns(items, pageGlyphs(operators, OPS, viewport.transform)) : items
+  const glyphs = cut && operators ? pageGlyphs(operators, OPS, viewport.transform, (font) => (page.commonObjs.has(font) ? (page.commonObjs.get(font)?.fontMatrix?.[0] ?? 0.001) : 0.001)) : null
+  const runs = glyphs ? [...splitRuns(items, glyphs), ...singleCharacters(resized, glyphs)] : items
   page.cleanup()
   return { page: pageNumber, width: viewport.width, height: viewport.height, items: runs, scanned, rotated }
 }

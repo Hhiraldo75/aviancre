@@ -18,7 +18,13 @@ import { readPdfPages } from './pdfFile'
 
 const AS_OF = '2026-10-04'
 const read = (file: string) => readPdfPages(new Uint8Array(readFileSync(`docs/samples/${file}`)))
-const [fernhill, atwells, scanned] = await Promise.all([read('fernhill-commons-om.pdf'), read('atwells-retail-row-om.pdf'), read('scanned-rent-roll.pdf')])
+const [fernhill, atwells, scanned, harbor, harborType3] = await Promise.all([
+  read('fernhill-commons-om.pdf'),
+  read('atwells-retail-row-om.pdf'),
+  read('scanned-rent-roll.pdf'),
+  read('harbor-point-om.pdf'),
+  read('harbor-point-type3.pdf'),
+])
 const suggest = (pages: PdfPage[], kind: PdfTableKind) => suggestPages(pages.map(scorePage), kind)
 const table = (pages: PdfPage[], kind: PdfTableKind) => {
   const chosen = suggest(pages, kind)
@@ -132,5 +138,47 @@ describe('the Atwells commercial rent roll as a PDF', () => {
     expect(fromPdf.issues.filter((i) => i.severity === 'error')).toEqual([])
     expect(fromPdf.property).toEqual(fromCsv.property)
     expect(result(fromPdf.property!)).toEqual(result(fromCsv.property!))
+  })
+})
+
+describe('the Harbor Point rent roll: layouts from real memoranda', () => {
+  const t = table(harbor, 'rent-roll')
+  const convert = (asOf?: string) => convertCommercial(tableGrid(t), { name: 'Harbor Point Shops', rentBasis: 'current', today: AS_OF, asOf })!
+
+  it('suggests neither the sale comparables nor the pro forma, which has as many columns as a T-12', () => {
+    expect(suggest(harbor, 'rent-roll')).toEqual([3])
+    expect(suggest(harbor, 't12')).toEqual([])
+    expect(noSuggestionReason(harbor.map(scorePage), 't12')).toMatch(/Page 5: .*annual totals only/)
+  })
+
+  it('leaves out a page heading that ends in the page number, instead of reading it as the first row', () => {
+    expect(t.dropped.map((d) => [d.reason, d.text])).toEqual([['page heading', 'Harbor Point Shops Rent Roll | 3']])
+    expect(unresolved(t, NO_EDITS)).toEqual([])
+    expect(t.rows.filter((r) => r.role === 'data')).toHaveLength(6)
+  })
+
+  it('finds the start under its "Lease Term" heading, and the escalations in the notes', () => {
+    const c = convert()
+    const column = (key: string) => c.columns[c.fields.find((f) => f.key === key)!.column!]
+    expect([column('start'), column('end'), column('rent'), column('escalation')]).toEqual(['Lease Term Lease Start', 'Lease End', 'Annual PSF', 'Notes'])
+    expect(c.blockers).toEqual([])
+    expect(c.leases.every((l) => l.escalation?.[1] === 0.025)).toBe(true)
+    expect(c.flags.join(' ')).toMatch(/Escalations are read from “Notes”/)
+    expect(c.totals.slice(2).map((x) => [x.converted, x.match])).toEqual([
+      [17_150, true],
+      [364_800, true],
+    ])
+  })
+
+  it('works current rents back from the date entered for the rent roll, not from today', () => {
+    expect(convert('2023-06-30').leases[0].rentPSF).toBeCloseTo(24 / 1.025, 10)
+    expect(convert().leases[0].rentPSF).toBeCloseTo(24 / 1.025 ** 4, 10)
+  })
+
+  it('reads the same table from a Type 3 font drawn far larger than its stated size', () => {
+    expect(suggest(harborType3, 'rent-roll')).toEqual([2])
+    const type3 = table(harborType3, 'rent-roll')
+    expect(unresolved(type3, NO_EDITS)).toEqual([])
+    expect(tableGrid(type3)).toEqual(tableGrid(t))
   })
 })
