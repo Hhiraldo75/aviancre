@@ -10,12 +10,13 @@ Step 1 is the calculation engine only, with no UI changes. Code lives in `src/li
 - Lease rollover at expiration: blend renewal vs new tenant by renewal probability (Argus-style weighted average of downtime, free rent, TI, LC and rent). New rent = market rent grown to that year. A fixed renewal option is priced at the lower of the option rent and market rent at renewal (a tenant won't exercise an above-market option), with a warning when the option is above market. Vacant suites lease up after their expected lease-up months on new-tenant terms.
 - Expense recoveries by lease type: NNN (pro-rata, admin fee if set), base year, expense stop, full-service gross (none).
 - Waterfall: gross potential rent, absorption/turnover vacancy, free rent, recoveries, general vacancy, credit loss, EGI, operating expenses (incl. management fee), NOI, TI, leasing commissions, capital reserves, cash flow before debt, debt service, levered cash flow.
-- General vacancy is a floor: only add the amount above the vacancy already modeled from rollover and lease-up. Value-add renovation downtime comes on top of the floor (convention 19).
+- General vacancy is a floor: only add the amount above the vacancy already modeled from rollover and lease-up. Value-add renovation downtime and held suites come on top of the floor (conventions 19 and 20).
 - Purchase price default = year-1 NOI at the default assumptions / market cap rate (overridable), plus closing costs. The estimate is anchored to defaults: it changes only when the analyst edits the market cap rate or enters a price. Edits to anything else move the going-in cap and returns, not the price. The summary card names where each cap rate came from, after its value: the submarket benchmark behind the price (e.g. "7.45% EST · Downtown / Downcity multifamily"; "price at <benchmark> X%" once other edits move the going-in cap off it), "price at your X% market cap", or "from your price"; and for the exit cap, the benchmark plus the spread (e.g. "+ 25 bps"), or "your input".
 - Sale at end of year 10 = year-11 NOI / exit cap, less selling costs. Year-11 NOI is normalized first: rollover vacancy and free rent are replaced by the general vacancy rate.
 - Loan: LTV, fixed rate, amortization, interest-only years, loan fee.
 - Multifamily: simple unit-type model (vacancy, rent growth, turnover cost per move-out, per-unit reserves). A unit rent roll runs unit by unit, month by month (convention 18), validated against an independent Excel model (Fernhill golden test).
 - Value-add business plan (unit rent rolls only, off by default): units are renovated at their next roll, offline for the downtime, then re-lease at market + a premium. It is paid for from a reserve funded with equity at closing (convention 19), validated against an independent Excel model (Fernhill value-add golden test).
+- Value-add business plan for office, retail and industrial (off by default): one renovation program with a budget, a completion date and the suites it covers. Leases on those suites that start after completion are at market + a premium; vacant suites can be held until then. Funded by the same kind of reserve (convention 20). Not yet checked against an independent Excel model.
 
 ### Default assumptions (`src/lib/underwriting/defaults.ts`, one set per asset type)
 Office / Retail / Industrial:
@@ -45,6 +46,16 @@ Value-add plan (unit rent rolls only; `VALUE_ADD_DEFAULTS`): off. Its inputs are
 - Downtime: 1 month.
 
 The count, start month and pace are "Placeholder – replace with the renovation business plan".
+
+Value-add plan, office, retail and industrial (`COMMERCIAL_VALUE_ADD_DEFAULTS`; convention 20): off. Its inputs are all EST. No survey or bid is behind them; they are starting points sized so each type earns roughly 15–16% on cost at the full premium:
+
+| | Budget | Rent premium | Why |
+|---|---|---|---|
+| Office, mixed-use | $25/SF of included suites | 19% of market, to the nearest $0.25 ($4.00 at $21.25 downtown) | Lobby, common areas, systems and suite upgrades. Office tenants pay for building quality: $4.00 takes Dorrance to about the Capital Center benchmark ($25.00). |
+| Retail | $15/SF | 10% of market, to the nearest $0.25 ($2.25 at $22) | Façade, signage, lighting and common areas only; retailers fit out their own stores (through TI). Rent follows location and sales more than finishes. |
+| Industrial | $5/SF | 8% of market, to the nearest $0.05 ($0.75 at $9.50) | Lighting, dock doors, paint and an office refresh. Rent follows clear height, loading and location, which a renovation doesn't change. |
+
+For every type: suites included = vacant suites and leases expiring in the first 24 months; start month 4 (design and permits first); duration 9 months, so completion is month 12; renewal share of premium 100% (renewals already go to market rent, and building-wide work raises market for the whole building); vacant suites held, leasing 6 months after completion or at their own lease-up month if later; no change to new-tenant TI or downtime.
 
 **Market benchmarks** (`src/data/submarkets.ts`): each asset type's submarket rows are anchored to a Providence-Warwick metro figure while keeping the earlier submarket differences: cap rates shifted by a constant, rents and vacancy scaled by a ratio, so the simple average across submarkets is the metro figure before rounding (caps to 0.05%, rents to $0.25/SF or $5/unit, vacancy to 0.1%; `src/lib/benchmarkAnchor.ts`). Rounding leaves the averaged caps up to 2.5 bps off (office 10.08%, retail 7.83%, industrial 7.78%, multifamily 7.48%).
 
@@ -81,7 +92,8 @@ Going-in cap, raw and normalized year-11 NOI, in-place vs market rent, unlevered
 | Expense growth | 0 | 0 | all (a lever you can set) |
 | Exit cap rate | +50 bps | −25 bps | all |
 | Rent premium (value-add) | −25% of the value | 0 | value-add plan on |
-| Renovation cost (value-add) | +15% of the value | 0 | value-add plan on |
+| Renovation cost (value-add; the budget for commercial) | +15% of the value | 0 | value-add plan on |
+| Renovation duration (value-add), which delays completion | +6 months | 0 | value-add plan on, commercial |
 
 - **Rules.** Upside vacancy stops at 3%, and a Base already below 3% is left alone, never raised. Every result is held within the assumption's allowed range (renewal ≥ 0%, downtime ≤ 36 months, turnover ≤ 100%), and the override's note says when a limit applied. Rent growth is not floored at 0% (unlike the sensitivity grid), so an edited 0.5% becomes −0.5% in Downside. Debt terms don't move, so DSCR changes only through NOI. General vacancy is a floor on total vacancy, so +2 pts doesn't double-count the renewal and downtime levers: it adds vacancy in stable years and at the normalized exit. Downside is a typical committee downside (not a stress test) and has more levers than Upside.
 - **Sources.** Each preset is EST ("Scenario preset – rule of thumb, replace with your own downside/upside view") until edited. Each moved assumption is EST with a note such as "Downside scenario: Base 7.70% +50 bps (preset)".
@@ -330,7 +342,7 @@ These are decisions made where the spec is silent. Match them when you rebuild t
    - Free rent abates all of the base rent, and the tenant still pays its recoveries.
    - An in-place lease's free months count from its commencement (the first month starting on or after it), so only those left after the analysis start reduce cash flow.
 11. **Waterfall signs.** Losses (vacancy, free rent, credit loss) and costs are reported as positive amounts and subtracted.
-12. **General vacancy floor** (per year): target = rate × (GPR − loss to lease + recoveries + other income). General vacancy = max(0, target − (absorption/turnover vacancy − value-add renovation downtime)); renovation downtime is 0 without the plan (convention 19). Credit loss = rate × (GPR − loss to lease − absorption vacancy − free rent + recoveries + other income − general vacancy). Loss to lease is multifamily only (0 for commercial).
+12. **General vacancy floor** (per year): target = rate × (GPR − loss to lease + recoveries + other income). General vacancy = max(0, target − (absorption/turnover vacancy − value-add renovation downtime)); renovation downtime is 0 without the plan (convention 19; for commercial it is the months a suite is held, convention 20). Credit loss = rate × (GPR − loss to lease − absorption vacancy − free rent + recoveries + other income − general vacancy). Loss to lease is multifamily only (0 for commercial).
    - Both are worked out on the year's totals, not month by month.
 13. **Expenses.** There is one recoverable line, `market.opexPerYear` × RSF (× units for multifamily), grown each analysis year. When the parcel's taxes are known there are two: `market.opexExTaxPerYear` × RSF (or units) and *Property taxes*, both recoverable for commercial and both grown like the single line. With a T-12 loaded, the line is replaced by one line per T-12 operating category (each recoverable or not, as mapped), and the engine treats them exactly like the single line: summed, grown each year, the recoverable ones feeding recoveries. The management fee = rate × EGI and is not recoverable, which avoids a circular reference. Capital reserves stay flat in $/SF (or $/unit).
    - A year's expenses = the year-1 amount × (1 + expense growth)^(year − 1), spread evenly over its 12 months.
@@ -468,3 +480,96 @@ These are decisions made where the spec is silent. Match them when you rebuild t
     - Renovation capex = $10,000
 
     Reserve = $40,000, all spent. With a 1-year hold, D's renovation falls outside it: $30,000 is spent and $10,000 is returned in year 1.
+20. **Value-add plan, office, retail and industrial** (off by default). While it is off, nothing below applies and the model is exactly conventions 1–17. It is a different plan from convention 19: one renovation program with one completion date, not a renovation at each roll. Mixed-use follows office. Months are numbered 1, 2, … from the analysis start; times are measured as in convention 5 (month n runs from n − 1 to n), and "year(t)" is the analysis year containing time t, ⌊⌊t⌋ / 12⌋ + 1.
+
+    **Inputs.**
+
+    - Included suites: each suite on the rent roll, leased or vacant, is in the plan or not. A lease that ended before the analysis start counts as a vacant suite (convention 8).
+    - Budget: $/SF of included suites, or a total. It is kept in the basis it was entered in, so a $/SF budget follows the suites and a total doesn't. C = the total budget in dollars, nominal and not grown.
+    - S, start month (1–240), and n, duration in months (1–120).
+    - Rent premium: $/SF/yr in Year-1 dollars, or a % of Year-1 market rent. P = the premium in Year-1 $/SF/yr (% × Year-1 market rent when entered as a %).
+    - q, renewal share of premium: 0–100%.
+    - Hold vacant suites: yes or no. A, months from completion to lease-up for held suites (0–60).
+    - X, change in new-tenant TI on renovated space, $/SF, and Z, change in new-tenant downtime, months. Both can be negative: a suite the budget has already built out needs less TI and leases faster.
+
+    **a. Spend and completion.** The budget is spent evenly, C ÷ n a month, in months S … S + n − 1. The work is complete at time M = S + n − 1, the end of its last month. Months after the hold (after month 12 × hold years) are not spent. If M falls after the hold, the work isn't finished at sale: no lease gets the premium, and a warning says so.
+
+    **b. Which leases get the premium.** For each lease that follows an expiration or a vacancy on an included suite:
+
+    - Work out its start B as in conventions 4, 5 and 9, with the normal downtime and a vacant suite's opening time from (d).
+    - The lease is *renovated* when B ≥ M. Otherwise it is an ordinary lease at market, and the suite is tested again at its next roll.
+
+    One blended lease is one test: the renewal and new-tenant shares are renovated together or not at all. In-place leases never change. A suite that isn't included never gets the premium.
+
+    **c. A renovated lease** differs from an ordinary one in four ways:
+
+    - With a downtime change, its start becomes B = max(M, E + (1 − p) × max(0, downtime + Z)), with E the expiration and p the renewal probability. Z doesn't apply to a vacant suite's first lease, which has (d).
+    - New-tenant rent = market rent in year(B) + P × (1+g)^(year(B) − 1). For a vacant suite with an asking rent, the premium is added to the asking rent.
+    - Renewal rent = market rent in year(B) + q × P × (1+g)^(year(B) − 1). If the expiring in-place lease has a renewal option, convention 4 applies with this renovated renewal rent as "market", both measured in the option's year: a fixed option is still exercised at or below it, so it caps the renewal rent, and a percent-of-market option pays its share of it.
+    - New-tenant TI = max(0, TI + X). Renewal TI is unchanged.
+
+    The blend, free rent, term, escalations, recoveries and commissions follow conventions 4–7 on those rents. Every later roll of the suite is renovated too, so the premium keeps growing with market rent.
+
+    **d. Vacant suites.** L is the suite's own lease-up time (convention 9).
+
+    - Held: it opens at B = max(L, M + A).
+    - Not held, or not included: it opens at L. If L < M, it leases at market without the premium.
+    - The months from L to B are the *hold*: the suite would have been leased without the plan. Like every vacant month they are in GPR and absorption & turnover vacancy at the next lease's rent, and they are shown again as *of which held for renovation*.
+
+    Occupied suites lose no months to the work itself.
+
+    **e. Annual lines** appear only with the plan on: of which held for renovation, Renovation capex (below NOI) and Funded from renovation reserve (the same amount, added back). **The hold comes on top of the general vacancy floor**, like convention 19's renovation downtime: general vacancy = max(0, target − (absorption & turnover vacancy − hold)). Ordinary lease-up and rollover vacancy still offset the floor, including any from Z.
+
+    **f. Funding** is convention 19f: reserve = C, funded with equity at closing and in total cost; the loan is LTV × price and funds none of it; the reserve earns no interest. Unspent = C − spent, returned at sale. So the spend schedule affects returns only through the completion date, and unspent is zero unless the work runs past the hold.
+
+    **g. Price and sale.** The estimated price is worked out with the plan off. The sale is convention 15 on year 11, with the hold removed along with the rest of absorption & turnover vacancy. The exit cap is the same as as-is: no credit for a better building.
+
+    **h. Outputs.** As-is is the same assumptions with the plan off, at the same price.
+
+    - **Stabilized NOI** = normalized year-11 NOI.
+    - **Completion** = month M.
+    - **Added TI & commissions** = (TI + commissions over the hold, value-add) − (the same, as-is). It can be negative, when built-out suites need less TI or a roll moves past the sale.
+    - **Return on cost, full premium** = P × included SF ÷ C. Simple and in Year-1 dollars: every included suite at the full premium, with no vacancy or downtime.
+    - **Return on cost, NOI** = (stabilized NOI, value-add − as-is) ÷ (spent + added TI & commissions). This is the one to compare with the exit cap. It is blank when the denominator isn't positive.
+    - **Value created** = value-add gross exit value − as-is gross exit value − spent − added TI & commissions. It compares dollars at sale with dollars spent years earlier, so it is always shown with the next line.
+    - **NPV** is unlevered, at the discount rate, for both cases; the change is the test of whether the plan pays for its time.
+    - **Renewal share cases**: the plan re-run with q at 100%, 50% and 0%, everything else unchanged.
+
+    **i. Warnings** name: included suites that re-lease before completion (the month, and the month of the next roll); included SF with no renovated lease starting within the hold; work not finished within the hold; no suites included; and a plan whose value created or NPV change is not positive.
+
+    **j. Scenarios.** With the plan on, Downside also moves the premium by −25%, the budget by +15% (the reserve is resized) and the duration by +6 months, which moves completion by the same 6. Upside leaves the plan alone.
+
+    **Worked example** (`repositioning.test.ts`). An office building of four 10,000 SF suites. Market rent $20, g = e = 0, no escalations, no free rent, no expenses or recoveries, general vacancy 15%, credit loss and management fee 0, p = 50%, downtime 4 months, all terms 60 months, TI $30 new and $10 renewal, commissions 6% new and 3% renewal, exit cap 10%. The plan includes A, B and C: $30/SF (C = $900,000), S = 1, n = 6 (M = 6), P = $4, q = 50%, vacant suites held, A = 3, X = −$10, Z = 0.
+
+    | Suite | Status, in-place rent $20 | First lease start B | Renovated? |
+    |---|---|---|---|
+    | A | lease ends Dec 31, 2026 (E = 2) | 2 + 50% × 4 = 4 | no, 4 < 6 |
+    | B | lease ends Oct 31, 2027 (E = 12) | 14 | yes |
+    | C | vacant, lease-up 4 months | max(4, 6 + 3) = 9 | yes, held 5 months |
+    | D | lease ends in 2040; not included | — | — |
+
+    - A leases at $20 from time 4 to 64, then rolls again: B = 66, renovated.
+    - A renovated roll blends new rent $24 and renewal rent $20 + 50% × $4 = $22 to $23. Its TI is 50% × $20 + 50% × $10 = $15/SF, and its commissions are 50% × 6% × $24 × 5 + 50% × 3% × $22 × 5 = $5.25/SF.
+    - C's first lease is all new tenant: $24, TI $20/SF, commissions 6% × $24 × 5 = $7.20/SF.
+    - An ordinary roll costs TI $20/SF and commissions $4.50/SF; C as-is would cost $30 and $6.
+
+    Year 1:
+
+    - GPR = $200,000 (A) + $200,000 (B) + $240,000 (C) + $200,000 (D) = $840,000
+    - Absorption & turnover vacancy = 2 months of A at $20 ($33,333) + 9 months of C at $24 ($180,000) = $213,333, of which held for renovation = 5 months of C = $100,000
+    - General vacancy = 15% × $840,000 − ($213,333 − $100,000) = $12,667. If the hold offset the floor, it would be $0.
+    - TI = $200,000 (A) + $200,000 (C) = $400,000; commissions = $45,000 + $72,000 = $117,000
+    - Renovation capex = $900,000, all from the reserve
+
+    Year 2:
+
+    - GPR = $200,000 + $230,000 (B at $23, its 2 vacant months included) + $240,000 + $200,000 = $870,000
+    - Absorption & turnover vacancy = 2 months of B at $23 = $38,333; general vacancy = $130,500 − $38,333 = $92,167
+    - TI = $150,000 and commissions = $52,500 (B)
+
+    At sale, A, B and C are all at $23: stabilized NOI = 85% × $890,000 = $756,500, against 85% × $800,000 = $680,000 as-is.
+
+    - Exit value uplift = $76,500 ÷ 10% = $765,000
+    - TI & commissions over the hold: value-add = A $245,000 + $202,500, B 2 × $202,500, C $272,000 + $202,500 = $1,327,000; as-is = A 2 × $245,000, B 2 × $245,000, C $360,000 + $245,000 = $1,585,000. Added = −$258,000
+    - Return on cost: full premium $4 × 30,000 ÷ $900,000 = 13.3%; NOI $76,500 ÷ ($900,000 − $258,000) = 11.9%
+    - Value created = $765,000 − $900,000 + $258,000 = $123,000
