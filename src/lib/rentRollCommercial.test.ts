@@ -4,7 +4,7 @@ import { commercialCSV, commercialGrid, commercialMismatches, commercialReady, c
 import { detectLayout } from './rentRollConvert'
 import { parseRentRoll } from './rentRollImport'
 
-const HEAD = 'Tenant,Suite,SF,Lease Start,Lease Expiration,Annual Rent,Escalations,Lease Type,Recoveries'
+const HEAD = 'Tenant,Suite,SF,Lease Start,Lease Expiration,Starting Annual Rent,Escalations,Lease Type,Recoveries'
 const doc = (...rows: string[]) => parseCSV(['Harbor Plaza', 'As of 10/1/2026', HEAD, ...rows].join('\n'))
 const FULL = doc(
   'Blue Door Cafe,101,"2,000",1/1/2022,12/31/2031,"$50,000",3%,NNN,Net',
@@ -88,9 +88,33 @@ describe('converting a commercial rent roll', () => {
   })
 
   it('asks what a bare Rent column is per', () => {
-    const grid = parseCSV('Harbor\nTenant,Suite,SF,Start,End,Rent,Escalations,Lease Type\nA,1,"1,000",1/1/2022,1/1/2030,"2,000",3%,NNN')
+    const grid = parseCSV('Harbor\nTenant,Suite,SF,Start,End,Initial Rent,Escalations,Lease Type\nA,1,"1,000",1/1/2022,1/1/2030,"2,000",3%,NNN')
     expect(convertCommercial(grid)!.blockers[0]).toMatch(/doesn't say what the rent is per/)
     expect(convertCommercial(grid, { rentUnit: 'monthly' })!.leases[0].rentPSF).toBe(24)
+  })
+
+  it('asks whether rents are starting or current once a lease has escalated, and works current rents back', () => {
+    const grid = (asOf: string) =>
+      parseCSV(
+        [
+          'Harbor',
+          `As of ${asOf}`,
+          'Tenant,Suite,SF,Start,End,Annual Rent,Escalations,Lease Type',
+          'A,1,"1,000",3/1/2024,2/28/2030,"$26,522.50",3%,NNN',
+          'B,2,"1,000",3/1/2024,2/28/2030,"$21,000",$0.50/SF,NNN',
+          'Total,,"2,000",,,"$47,522.50",,',
+        ].join('\n'),
+      )
+    const c = convertCommercial(grid('10/1/2026'))!
+    expect(c.rentBasisMatters).toBe(true)
+    expect(c.blockers.join()).toMatch(/starting rent or what it pays now/)
+    const current = convertCommercial(grid('10/1/2026'), { rentBasis: 'current' })!
+    expect(current.leases.map((l) => l.rentPSF)).toEqual([25, 20])
+    // The check is against the rents as the file states them.
+    expect(commercialMismatches(current)).toEqual([])
+    expect(convertCommercial(grid('10/1/2026'), { rentBasis: 'starting' })!.leases[0].rentPSF).toBe(26.5225)
+    // Before the first anniversary nothing has escalated, so there is nothing to ask.
+    expect(convertCommercial(grid('2/28/2025'))!.blockers).toEqual([])
   })
 
   it('reads a date and a rent under a lease as its next rent step', () => {

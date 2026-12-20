@@ -7,13 +7,15 @@
  *
  * The flags fill in (or override) the file's property block. --check validates
  * and prints the result without saving anything. A rent roll in another layout
- * (Yardi, a plain table of units) is converted first with `npm run convert`.
+ * (Yardi, a plain table of units, a commercial
+ * rent roll, a PDF) is converted first with `npm run convert`.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, relative, resolve } from 'node:path'
 import { SUBMARKETS } from '../src/data/submarkets'
 import { dealFile } from '../src/lib/importedDeals'
 import { todayISO } from '../src/lib/metrics'
+import { isPdf } from '../src/lib/pdf/read'
 import { detectLayout, FORMAT_LABELS } from '../src/lib/rentRollConvert'
 import { readRentRollFile } from '../src/lib/rentRollFile'
 import { BUILDING_CLASSES, IMPORT_ASSET_TYPES, parseRentRoll, type DealDetails, type ImportIssue } from '../src/lib/rentRollImport'
@@ -63,9 +65,10 @@ if (submarket !== undefined) {
 }
 
 const fileName = basename(file)
+if (isPdf(fileName)) fail(`${file} is a PDF. Convert its rent roll pages first: npm run convert -- ${file}`)
 const grid = await readRentRollFile(fileName, new Uint8Array(readFileSync(file))).catch((err: Error) => fail(err.message))
 const layout = detectLayout(grid)
-if (layout === 'yardi-lease-charges' || layout === 'generic') {
+if (layout === 'yardi-lease-charges' || layout === 'generic' || layout === 'commercial') {
   fail(`${file} is a ${FORMAT_LABELS[layout]}, not the AVIANCRE format. Convert it first: npm run convert -- ${file}`)
 }
 const today = todayISO()

@@ -38,6 +38,9 @@ export const RENT_UNITS: { value: RentUnit; label: string }[] = [
   { value: 'monthly', label: '$ per month' },
 ]
 
+/** Whether the file's rents are what each lease started at, or what it pays at the rent roll's date. The engine escalates from the start. */
+export type RentBasis = 'starting' | 'current'
+
 /** The lease terms an analyst can fill in when the file leaves them out. */
 export type LeaseTerm = 'start' | 'end' | 'escalation' | 'leaseType' | 'recovery'
 /** Those that make sense for every blank at once. */
@@ -62,6 +65,9 @@ export const LEASE_TYPE_CHOICES: LeaseType[] = ['NNN', 'modified-gross', 'full-s
 export interface CommercialOptions {
   mapping?: Partial<Record<CommercialField, number | null>>
   rentUnit?: RentUnit
+  rentBasis?: RentBasis
+  /** The date of current rents when the file gives no as-of date. */
+  today?: ISODate
   /** One value for every lease whose file cell is blank or unreadable. */
   fill?: Partial<Record<FillTerm, string>>
   /** Values for one lease, by 1-based source row; they win over the file and `fill`. */
@@ -123,6 +129,11 @@ export interface CommercialConversion {
   fields: CommercialFieldMapping[]
   rentUnit: RentUnit | null
   rentUnitProvenance: Provenance | null
+  /** Null when the header doesn't say. */
+  rentBasis: RentBasis | null
+  rentBasisProvenance: Provenance | null
+  /** The choice changes a rent: some lease has escalated since it started. */
+  rentBasisMatters: boolean
   leases: CommercialLease[]
   vacancies: CommercialVacancy[]
   totals: CommercialTotal[]
@@ -161,6 +172,11 @@ function rentColumn(header: string): RentUnit | null | undefined {
   if (psf) return monthly ? 'psf-mo' : 'psf-yr'
   if (monthly) return 'monthly'
   return /annual|year|\byr\b|p\.?a\.?\b/.test(h) ? 'annual' : null
+}
+
+function basisOf(header: string): RentBasis | null {
+  if (/\b(start|starting|initial|commencing|year 1)\b/i.test(header)) return 'starting'
+  return /\b(current|in[- ]?place|today)\b/i.test(header) ? 'current' : null
 }
 
 const UNIT_ORDER: (RentUnit | null)[] = ['psf-yr', 'annual', 'monthly', 'psf-mo', null]
@@ -294,6 +310,12 @@ const TOTAL_ROW = /^((sub|grand|property|building|rent roll)[\s-]*)?totals?\b|^t
 const VACANT = /^(\*+\s*)?(vacant|vacancy|available)\b/i
 const round = (n: number, d: number) => Math.round(n * 10 ** d) / 10 ** d
 
+/** Escalations so far: commencement anniversaries on or before the date, as the engine counts them. */
+function anniversaries(start: ISODate, date: ISODate): number {
+  const years = Number(date.slice(0, 4)) - Number(start.slice(0, 4))
+  return Math.max(0, date.slice(5) < start.slice(5) ? years - 1 : years)
+}
+
 export function convertCommercial(grid: Cell[][], opts: CommercialOptions = {}): CommercialConversion | null {
   const layout = commercialLayout(grid)
   if (!layout) return null
@@ -317,6 +339,8 @@ export function convertCommercial(grid: Cell[][], opts: CommercialOptions = {}):
   const rentAt = col('rent')
   const headerUnit = rentAt === null ? null : (rentColumn(layout.columns[rentAt] ?? '') ?? null)
   const rentUnit = opts.rentUnit ?? headerUnit
+  const headerBasis = rentAt === null ? null : basisOf(layout.columns[rentAt] ?? '')
+  const rentBasis = opts.rentBasis ?? headerBasis
   for (const f of fields) if (f.required && f.column === null) blockers.push(`Map a column to "${f.label}" to continue.`)
   if (rentAt !== null && !rentUnit) blockers.push(`The column "${layout.columns[rentAt]}" doesn't say what the rent is per. Choose it under Rent is in.`)
 
@@ -341,6 +365,9 @@ export function convertCommercial(grid: Cell[][], opts: CommercialOptions = {}):
     fields,
     rentUnit,
     rentUnitProvenance: opts.rentUnit ? 'user' : headerUnit ? 'synonym' : null,
+    rentBasis,
+    rentBasisProvenance: opts.rentBasis ? 'user' : headerBasis ? 'synonym' : null,
+    rentBasisMatters: false,
     leases: [],
     vacancies: [],
     totals: [],
@@ -491,6 +518,34 @@ export function convertCommercial(grid: Cell[][], opts: CommercialOptions = {}):
     lease.sources.escalation = 'file'
   }
 
+  // ---- the year's rent as the file states it, before any working back to the start ----
+  const add = (xs: number[]) => round(xs.reduce((s, x) => s + x, 0), 2)
+  const annualRent = add(leases.map((l) => (l.rentPSF ?? 0) * l.sf))
+
+  // ---- starting or current rent ----
+  const rentDate = asOf ?? opts.today ?? null
+  const escalated = leases.filter((l) => l.rentPSF !== null && l.escalation?.[0].startsWith('fixed') && l.start && rentDate && anniversaries(l.start, rentDate) > 0)
+  out.rentBasisMatters = escalated.length > 0
+  if (escalated.length && !rentBasis) {
+    blockers.push(
+      `The file doesn't say whether its rents are each lease's starting rent or what it pays now, and ${escalated.length} lease${escalated.length === 1 ? ' has' : 's have'} escalated since the start. ` +
+        'Choose under Rents are: reading current rents as starting rents would escalate them twice.',
+    )
+  }
+  if (rentBasis === 'current' && rentDate) {
+    for (const l of escalated) {
+      const years = anniversaries(l.start!, rentDate)
+      const step = Number(l.escalation![1])
+      l.rentPSF = round(l.escalation![0] === 'fixed % per year' ? l.rentPSF! / (1 + step) ** years : l.rentPSF! - step * years, 4)
+      if (l.rentPSF < 0) blockers.push(`${l.tenant}: taking $${step}/SF off for each of ${years} years leaves a starting rent below zero. Check the escalation.`)
+    }
+    if (escalated.length) {
+      flags.push(
+        `Rents are current as of ${rentDate}${asOf ? '' : ' (today: the file gives no as-of date)'}; the starting rent of ${escalated.length} lease${escalated.length === 1 ? '' : 's'} is worked back from it with the lease's escalation.`,
+      )
+    }
+  }
+
   // ---- what is missing ----
   const who = (xs: CommercialLease[]) => {
     const names = xs.map((l) => l.tenant || `row ${l.row}`)
@@ -518,11 +573,6 @@ export function convertCommercial(grid: Cell[][], opts: CommercialOptions = {}):
   const inferredRecovery = leases.filter((l) => l.sources.recovery === 'inferred')
   if (inferredRecovery.length) flags.push(`Recovery taken from the lease type (NNN = net) for ${who(inferredRecovery)}.`)
   if (rentUnit !== 'psf-yr') flags.push(`Rent is ${RENT_UNITS.find((u) => u.value === rentUnit)!.label} in the file, converted to $/SF per year (4 decimals).`)
-  if (leases.some((l) => l.start && asOf && l.start < asOf) && leases.some((l) => l.escalation && l.escalation[0] !== 'none' && l.escalation[0] !== 'steps')) {
-    flags.push(
-      'Rents are read as each lease’s starting rent and escalated from its start date. If the file shows current rents, they would be escalated twice: check the column, and compare with the rent in the first cash flow year.',
-    )
-  }
   if (stepRows.length) flags.push(`Rows ${stepRows.join(', ')} (a date and a rent under a lease) are read as rent steps of the lease above.`)
   if (leases.some((l) => l.recovery === 'net' && l.adminFee === undefined)) flags.push('Net leases without an admin fee in the file are modeled without one.')
   if (leases.some((l) => !l.suite)) flags.push(`No suite for ${who(leases.filter((l) => !l.suite))}.`)
@@ -531,11 +581,9 @@ export function convertCommercial(grid: Cell[][], opts: CommercialOptions = {}):
   if (skipped.length) flags.push(`Row${skipped.length === 1 ? '' : 's'} ${skipped.slice(0, 12).join(', ')} with numbers but no tenant and SF (or after the total) were skipped.`)
 
   // ---- totals ----
-  const add = (xs: number[]) => round(xs.reduce((s, x) => s + x, 0), 2)
   const leasedSF = add(leases.map((l) => l.sf))
   const vacantSF = add(vacancies.map((v) => v.sf))
   out.rentableSF = add([leasedSF, vacantSF])
-  const annualRent = add(leases.map((l) => (l.rentPSF ?? 0) * l.sf))
   const check = (label: string, kind: 'sf' | 'usd', converted: number, file: number | undefined): CommercialTotal => ({
     label,
     kind,

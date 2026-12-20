@@ -278,7 +278,7 @@ async function atwells() {
       { title: '% of GLA', width: 36, right: true },
       { title: 'Start', width: 52, right: true, over: 'Lease Term' },
       { title: 'End', width: 54, right: true, over: 'Lease Term' },
-      { title: 'Rent / SF / Yr', width: 46, right: true, accounting: true },
+      { title: 'Starting Rent / SF / Yr', width: 46, right: true, accounting: true },
       { title: 'Annual Rent', width: 58, right: true, accounting: true },
       { title: 'Escalations', width: 66 },
       { title: 'Lease Type', width: 42 },

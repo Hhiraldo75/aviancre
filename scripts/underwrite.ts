@@ -5,7 +5,7 @@
  * deal's output goes to private-deals/<id>/ instead of docs/.
  *
  *   npm run underwrite -- <property-id> [--as-of YYYY-MM-DD] [--assumptions set.json] [--price 4500000]
- *                         [--scenario base|downside|upside] [--t12 file] [--value-add] [--json]
+ *                         [--scenario base|downside|upside] [--t12 file] [--t12-pages 15-16] [--value-add] [--json]
  *
  * Without --as-of, a sample runs at its fixed date (2026-10-04, as in the app)
  * and an imported deal at today's.
@@ -16,7 +16,8 @@
  * its files get a "--downside"/"--upside" suffix so Base files stay as they are.
  * Every run also prints Base, Downside and Upside side by side.
  *
- * --t12 applies a T-12: a CSV/.xlsx statement (mapped automatically) or the
+ * --t12 applies a T-12: a CSV/.xlsx statement or the --t12-pages of a PDF
+ * (mapped automatically; --accept-flagged takes PDF rows it wasn't sure of), or the
  * mapped T-12 downloaded from the app (.json). private-deals/<id>/t12.json is
  * applied when there is no --t12. Year-1 expenses and other income then come
  * from the T-12, the run prints the T-12 check, and its files get a "--t12"
@@ -36,6 +37,7 @@ import { dirname, relative, resolve } from 'node:path'
 import { fmt } from '../src/lib/format'
 import { asOfFor, todayISO } from '../src/lib/metrics'
 import { readRentRollFile } from '../src/lib/rentRollFile'
+import { isPdf } from '../src/lib/pdf/read'
 import { parseT12File, periodLabel, withT12 } from '../src/lib/t12'
 import { readT12, statementFrom } from '../src/lib/t12Read'
 import { toCSV, toTable, underwrite } from '../src/lib/underwriting'
@@ -51,13 +53,14 @@ import { t12Check } from '../src/lib/underwriting/t12Check'
 import { valueAddComparison } from '../src/lib/underwriting/valueAdd'
 import type { Property, Scenario, T12Statement } from '../src/types'
 import { findProperty, outputDir, propertyList } from './deals'
+import { pdfGrid } from './pdfGrid'
 import { PRIVATE_DIR } from './privateDeals'
 
 const USAGE =
-  'Usage: npm run underwrite -- <property-id> [--as-of YYYY-MM-DD] [--assumptions set.json] [--price N] [--scenario base|downside|upside] [--t12 file] [--value-add] [--json]'
+  'Usage: npm run underwrite -- <property-id> [--as-of YYYY-MM-DD] [--assumptions set.json] [--price N] [--scenario base|downside|upside] [--t12 file] [--t12-pages 15-16] [--value-add] [--json]'
 /** Flags that take a value; --json and --value-add take none. */
-const VALUE_FLAGS = ['as-of', 'price', 'assumptions', 'scenario', 't12']
-const SWITCHES = ['--json', '--value-add']
+const VALUE_FLAGS = ['as-of', 'price', 'assumptions', 'scenario', 't12', 't12-pages']
+const SWITCHES = ['--json', '--value-add', '--accept-flagged']
 
 function fail(message: string): never {
   console.error(message)
@@ -280,7 +283,9 @@ async function loadT12(path: string, p: Property): Promise<T12Statement> {
     if ('error' in parsed) fail(`${path} can't be used: ${parsed.error}`)
     return parsed.statement
   }
-  const grid = await readRentRollFile(path, new Uint8Array(readFileSync(path)), 'T-12').catch((err: Error) => fail(err.message))
+  const grid = isPdf(path)
+    ? await pdfGrid(path, { kind: 't12', pages: flag('t12-pages'), flagName: '--t12-pages', acceptFlagged: args.includes('--accept-flagged'), fail })
+    : await readRentRollFile(path, new Uint8Array(readFileSync(path)), 'T-12').catch((err: Error) => fail(err.message))
   const r = readT12(grid, { kind: p.rentRoll.kind })
   if (r.blockers.length) fail(`${path} can't be read as a T-12:\n${r.blockers.map((b) => `  - ${b}`).join('\n')}`)
   const off = r.totals.filter((t) => t.match === false)
