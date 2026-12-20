@@ -3,6 +3,8 @@ import { excelSerialToISO, type Cell } from './rentRollCells'
 
 /** File types the rent roll import reads. */
 export const RENT_ROLL_EXTENSIONS = ['.csv', '.xlsx'] as const
+/** What the import dialogs accept: a PDF first goes through choosing its pages (PdfImport). */
+export const IMPORT_EXTENSIONS = [...RENT_ROLL_EXTENSIONS, '.pdf'] as const
 
 /**
  * A rent roll or T-12 file (CSV or Excel .xlsx) as a grid of cells for `parseRentRoll` or `readT12`.

@@ -82,6 +82,11 @@ describe('converting a commercial rent roll', () => {
     expect(commercialGrid(filled)[1][0]).toMatch(/entered by the analyst, not in the file: 101 \(/)
   })
 
+  it('reads the date from a "Rent Roll as of" title', () => {
+    const grid = parseCSV(['Harbor Plaza', '"Rent Roll as of October 1, 2026"', HEAD, 'A,1,"1,000",1/1/2022,1/1/2030,"$5,000",3%,NNN,'].join('\n'))
+    expect(convertCommercial(grid)).toMatchObject({ name: 'Harbor Plaza', asOf: '2026-10-01' })
+  })
+
   it('needs a fill it can read', () => {
     const c = convertCommercial(doc('A,1,"1,000",1/1/2022,1/1/2030,"$5,000",,NNN,'), { fill: { escalation: 'market' } })!
     expect(c.blockers).toHaveLength(1)

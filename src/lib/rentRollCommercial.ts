@@ -1,5 +1,6 @@
 import type { ISODate, LeaseType } from '../types'
 import { fmt } from './format'
+import { wholeYearsBetween } from './metrics'
 import { isBlank, parseDate, parseNumber, text, type Cell } from './rentRollCells'
 import { AS_OF_PATTERN, headerKey, SAMPLE_SUFFIX, type Provenance } from './rentRollLayout'
 import { csvCell } from './underwriting/report'
@@ -310,11 +311,8 @@ const TOTAL_ROW = /^((sub|grand|property|building|rent roll)[\s-]*)?totals?\b|^t
 const VACANT = /^(\*+\s*)?(vacant|vacancy|available)\b/i
 const round = (n: number, d: number) => Math.round(n * 10 ** d) / 10 ** d
 
-/** Escalations so far: commencement anniversaries on or before the date, as the engine counts them. */
-function anniversaries(start: ISODate, date: ISODate): number {
-  const years = Number(date.slice(0, 4)) - Number(start.slice(0, 4))
-  return Math.max(0, date.slice(5) < start.slice(5) ? years - 1 : years)
-}
+/** Escalations so far, counted as the engine counts them. */
+const anniversaries = (start: ISODate, date: ISODate) => Math.max(0, wholeYearsBetween(start, date))
 
 export function convertCommercial(grid: Cell[][], opts: CommercialOptions = {}): CommercialConversion | null {
   const layout = commercialLayout(grid)

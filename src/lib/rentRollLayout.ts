@@ -169,7 +169,7 @@ export function resolveFields(
 
 export const columnOf = (fields: FieldMapping[], key: FieldKey) => fields.find((f) => f.key === key)?.column ?? null
 
-/** "As Of = 10/16/2019", "As of: 2026-09-30" → the date text. */
-export const AS_OF_PATTERN = /^\s*as\s*of\b\s*[=:]?\s*(.+)$/i
+/** "As Of = 10/16/2019", "As of: 2026-09-30", "Rent Roll as of October 1, 2026" → the date text. */
+export const AS_OF_PATTERN = /^\s*(?:(?:unit |tenant |commercial )?rent roll\s*[-–—,:(]?\s*)?as\s*of\b\s*[=:]?\s*(.+)$/i
 
 export const SAMPLE_SUFFIX = /\s*\(fictional sample data\)\s*$/i

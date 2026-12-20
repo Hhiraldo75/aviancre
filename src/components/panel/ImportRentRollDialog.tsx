@@ -1,15 +1,20 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { AssetType, BuildingClass, SubmarketId } from '../../types'
 import { SUBMARKETS } from '../../data/submarkets'
 import { fmt } from '../../lib/format'
 import { conversionGrid, convertRentRoll, detectLayout, readyToLoad, type ConvertOptions } from '../../lib/rentRollConvert'
+import { isPdf } from '../../lib/pdf/read'
+import { commercialGrid, commercialReady, convertCommercial, type CommercialOptions } from '../../lib/rentRollCommercial'
 import { readRentRollFile, RENT_ROLL_EXTENSIONS } from '../../lib/rentRollFile'
 import { BUILDING_CLASSES, IMPORT_ASSET_TYPES, parseRentRoll, type Cell, type DealDetails, type ImportIssue } from '../../lib/rentRollImport'
 import { todayISO } from '../../lib/metrics'
 import { useAppStore } from '../../store/useAppStore'
+import CommercialMapping from './CommercialMapping'
 import RentRollMapping from './RentRollMapping'
 
-type FileState = { status: 'reading' } | { status: 'unreadable'; message: string } | { status: 'read'; grid: Cell[][] }
+const PdfImport = lazy(() => import('../pdf/PdfImport'))
+
+type FileState = { status: 'reading' } | { status: 'pdf' } | { status: 'unreadable'; message: string } | { status: 'read'; grid: Cell[][] }
 
 /**
  * "Import rent roll": reads a CSV or .xlsx in the browser, shows every problem
@@ -25,6 +30,8 @@ export default function ImportRentRollDialog({ file, onClose }: { file: File; on
   const [details, setDetails] = useState<DealDetails>({})
   const presets = useAppStore((s) => s.rentRollPresets)
   const [options, setOptions] = useState<ConvertOptions>({})
+  const [leaseOptions, setLeaseOptions] = useState<CommercialOptions>({})
+  const [pdf, setPdf] = useState<Uint8Array | null>(null)
   const [mapped, setMapped] = useState(false)
   const [mismatchOK, setMismatchOK] = useState(false)
 
@@ -32,8 +39,16 @@ export default function ImportRentRollDialog({ file, onClose }: { file: File; on
     let live = true
     file
       .arrayBuffer()
-      .then((buf) => readRentRollFile(file.name, new Uint8Array(buf)))
-      .then((grid) => live && setState({ status: 'read', grid }))
+      .then(async (buf) => {
+        const bytes = new Uint8Array(buf)
+        if (!isPdf(file.name)) {
+          const grid = await readRentRollFile(file.name, bytes)
+          if (live) setState({ status: 'read', grid })
+        } else if (live) {
+          setPdf(bytes)
+          setState({ status: 'pdf' })
+        }
+      })
       .catch((err) => live && setState({ status: 'unreadable', message: err instanceof Error ? err.message : 'Could not read the file' }))
     return () => {
       live = false
@@ -47,16 +62,32 @@ export default function ImportRentRollDialog({ file, onClose }: { file: File; on
   }, [onClose])
 
   const layout = state.status === 'read' ? detectLayout(state.grid) : null
-  const convertible = layout === 'yardi-lease-charges' || layout === 'generic'
+  const units = layout === 'yardi-lease-charges' || layout === 'generic'
+  const convertible = units || layout === 'commercial'
   const conversion = useMemo(
-    () => (state.status === 'read' && convertible ? convertRentRoll(state.grid, { ...options, presets, today: todayISO() }) : null),
-    [state, convertible, options, presets],
+    () => (state.status === 'read' && units ? convertRentRoll(state.grid, { ...options, presets, today: todayISO() }) : null),
+    [state, units, options, presets],
+  )
+  const leases = useMemo(
+    () => (state.status === 'read' && layout === 'commercial' ? convertCommercial(state.grid, { ...leaseOptions, today: todayISO() }) : null),
+    [state, layout, leaseOptions],
   )
   const mapping = convertible && !mapped
-  const grid = useMemo(
-    () => (state.status !== 'read' ? null : conversion ? (mapped && !conversion.blockers.length ? conversionGrid(conversion) : null) : state.grid),
-    [state, conversion, mapped],
-  )
+  const ready = conversion ? readyToLoad(conversion, mismatchOK) : leases ? commercialReady(leases, mismatchOK) : false
+  const grid = useMemo(() => {
+    if (state.status !== 'read') return null
+    if (conversion) return mapped && !conversion.blockers.length ? conversionGrid(conversion) : null
+    if (leases) return mapped && !leases.blockers.length ? commercialGrid(leases) : null
+    return state.grid
+  }, [state, conversion, leases, mapped])
+  // Another table from the PDF has other rows, so choices made by row number no longer apply.
+  const takeGrid = useCallback((next: Cell[][]) => {
+    setOptions({})
+    setLeaseOptions({})
+    setMapped(false)
+    setMismatchOK(false)
+    setState({ status: 'read', grid: next })
+  }, [])
   const result = useMemo(
     () => (grid ? parseRentRoll(grid, { fileName: file.name, asOf, details, importedAt: todayISO() }) : null),
     [grid, file.name, asOf, details],
@@ -80,13 +111,13 @@ export default function ImportRentRollDialog({ file, onClose }: { file: File; on
         role="dialog"
         aria-label="Import rent roll"
         onClick={(e) => e.stopPropagation()}
-        className={`flex max-h-full w-full ${mapping ? 'max-w-4xl' : 'max-w-lg'} flex-col overflow-hidden rounded-lg border border-slate-700 bg-slate-900 text-slate-100 shadow-2xl`}
+        className={`flex max-h-full w-full ${mapping || state.status === 'pdf' ? 'max-w-5xl' : 'max-w-lg'} flex-col overflow-hidden rounded-lg border border-slate-700 bg-slate-900 text-slate-100 shadow-2xl`}
       >
         <header className="border-b border-slate-700 p-4">
           <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
             Import rent roll{convertible ? (mapping ? ' · 1. Map columns' : ' · 2. Validate') : ''}
           </div>
-          <h2 className="truncate text-base font-semibold">{(mapping ? conversion?.name : result?.summary.name) || file.name}</h2>
+          <h2 className="truncate text-base font-semibold">{(mapping ? (conversion ?? leases)?.name : result?.summary.name) || file.name}</h2>
           <p className="mt-1 text-[11px] text-slate-400">
             {file.name} · read in this browser only; nothing is uploaded. The deal is saved in this browser until you remove it.
           </p>
@@ -95,6 +126,28 @@ export default function ImportRentRollDialog({ file, onClose }: { file: File; on
         <div className="flex-1 space-y-4 overflow-y-auto p-4 text-xs">
           {state.status === 'reading' && <p className="text-slate-400">Reading…</p>}
           {state.status === 'unreadable' && <p className="rounded-md bg-red-500/10 p-3 text-red-300">{state.message}</p>}
+
+          {pdf && (
+            <div className={state.status === 'pdf' ? '' : 'hidden'}>
+              <Suspense fallback={<p className="text-slate-400">Reading the PDF…</p>}>
+                <PdfImport bytes={pdf} kind="rent-roll" onGrid={takeGrid} />
+              </Suspense>
+            </div>
+          )}
+
+          {mapping && leases && (
+            <CommercialMapping
+              fileName={file.name}
+              conversion={leases}
+              options={leaseOptions}
+              setOptions={(update) => {
+                setLeaseOptions(update)
+                setMismatchOK(false)
+              }}
+              mismatchOK={mismatchOK}
+              setMismatchOK={setMismatchOK}
+            />
+          )}
 
           {mapping && conversion && (
             <RentRollMapping
@@ -197,13 +250,18 @@ export default function ImportRentRollDialog({ file, onClose }: { file: File; on
           )}
 
           <p className="text-[10px] leading-snug text-slate-500">
-            Yardi “Rent Roll with Lease Charges” reports and plain tables of apartment units are converted first. Format: the rent roll export (title, Rentable SF, Property block, Leases and Vacant suites tables), as {RENT_ROLL_EXTENSIONS.join(' or ')}.
+            Yardi “Rent Roll with Lease Charges” reports, plain tables of apartment units and commercial rent rolls (one row per tenant) are converted first, from CSV, Excel or the pages of a PDF. Format: the rent roll export (title, Rentable SF, Property block, Leases and Vacant suites tables), as {RENT_ROLL_EXTENSIONS.join(' or ')}.
             Rents are annual $/SF; percentages are decimals (0.03 = 3%). Apartments: a unit rent roll (Property block, then a Units
             table, one row per unit, rents $/month). Values from the file are marked ACT; market figures and assumptions stay EST.
           </p>
         </div>
 
         <footer className="flex justify-end gap-2 border-t border-slate-700 p-3">
+          {pdf && state.status === 'read' && (mapping || !convertible) && (
+            <button type="button" onClick={() => setState({ status: 'pdf' })} className="mr-auto rounded border border-slate-600 px-2.5 py-1 text-xs text-slate-200 hover:bg-slate-800">
+              ← Back to the PDF
+            </button>
+          )}
           {convertible && !mapping && (
             <button
               type="button"
@@ -220,13 +278,13 @@ export default function ImportRentRollDialog({ file, onClose }: { file: File; on
             <button
               type="button"
               onClick={() => setMapped(true)}
-              disabled={!conversion || !readyToLoad(conversion, mismatchOK)}
+              disabled={!ready}
               className="rounded bg-blue-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-40"
             >
               Continue to validation
             </button>
           )}
-          {!mapping && (
+          {!mapping && state.status !== 'pdf' && (
             <button
               type="button"
               onClick={load}

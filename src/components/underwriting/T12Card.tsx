@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Property } from '../../types'
+import { IMPORT_EXTENSIONS } from '../../lib/rentRollFile'
 import { fromImport } from '../../lib/sourced'
 import { t12File } from '../../lib/t12'
 import { t12Check, type T12Check } from '../../lib/underwriting/t12Check'
@@ -35,7 +36,7 @@ export default function T12Card({ property: p }: { property: Property }) {
     <input
       ref={input}
       type="file"
-      accept=".csv,.xlsx"
+      accept={IMPORT_EXTENSIONS.join(',')}
       className="hidden"
       onChange={(e) => {
         const f = e.target.files?.[0]
@@ -55,7 +56,7 @@ export default function T12Card({ property: p }: { property: Property }) {
         </p>
         <AssumptionNotice propertyId={p.id} />
         <button type="button" onClick={() => input.current?.click()} className="mt-3 text-xs font-medium text-sky-300 hover:text-sky-200">
-          Load T-12 (CSV or Excel)…
+          Load T-12 (CSV, Excel or PDF)…
         </button>
         <Note>Read in this browser only and kept here, apart from the rent roll; nothing is uploaded.</Note>
         {picker}

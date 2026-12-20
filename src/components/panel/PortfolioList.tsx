@@ -3,7 +3,7 @@ import { SORT_KEYS, SORT_LABELS } from '../../lib/filters'
 import { fmt } from '../../lib/format'
 import { asOfFor, occupancy, occupancyColor, SAMPLE_AS_OF } from '../../lib/metrics'
 import { useAppStore, usePropertyView } from '../../store/useAppStore'
-import { RENT_ROLL_EXTENSIONS } from '../../lib/rentRollFile'
+import { IMPORT_EXTENSIONS } from '../../lib/rentRollFile'
 import { Stat } from '../ui/Card'
 import FilterBar from './FilterBar'
 import ImportRentRollDialog from './ImportRentRollDialog'
@@ -41,7 +41,7 @@ export default function PortfolioList() {
       <button
         type="button"
         onClick={() => fileInput.current?.click()}
-        title="CSV or Excel: the rent roll export format, a Yardi rent roll or a table of units (converted first). Read in this browser only; nothing is uploaded."
+        title="CSV, Excel, or the rent roll pages of a PDF: our export format, a Yardi rent roll, a table of units or a commercial rent roll (converted first). Read in this browser only; nothing is uploaded."
         className="mt-3 w-full rounded border border-slate-600 px-2.5 py-1.5 text-xs text-slate-200 hover:bg-slate-700"
       >
         Import rent roll
@@ -49,7 +49,7 @@ export default function PortfolioList() {
       <input
         ref={fileInput}
         type="file"
-        accept={RENT_ROLL_EXTENSIONS.join(',')}
+        accept={IMPORT_EXTENSIONS.join(',')}
         className="hidden"
         onChange={(e) => {
           const file = e.target.files?.[0]

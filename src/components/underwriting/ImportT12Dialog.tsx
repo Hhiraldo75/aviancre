@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { Property, T12Category, T12Line } from '../../types'
 import { fmt } from '../../lib/format'
 import { todayISO } from '../../lib/metrics'
+import { isPdf } from '../../lib/pdf/read'
 import { readRentRollFile, RENT_ROLL_EXTENSIONS } from '../../lib/rentRollFile'
 import type { Cell } from '../../lib/rentRollCells'
 import { categoryLabel, lineTotal, T12_CATEGORIES } from '../../lib/t12'
@@ -16,7 +17,9 @@ import {
 } from '../../lib/t12Read'
 import { useAppStore } from '../../store/useAppStore'
 
-type FileState = { status: 'reading' } | { status: 'unreadable'; message: string } | { status: 'read'; grid: Cell[][] }
+const PdfImport = lazy(() => import('../pdf/PdfImport'))
+
+type FileState = { status: 'reading' } | { status: 'pdf' } | { status: 'unreadable'; message: string } | { status: 'read'; grid: Cell[][] }
 
 const PROVENANCE: Record<string, { label: string; className: string }> = {
   detected: { label: 'detected', className: 'bg-emerald-500/15 text-emerald-300' },
@@ -41,6 +44,7 @@ function columnLetter(i: number): string {
 export default function ImportT12Dialog({ property: p, file, onClose }: { property: Property; file: File; onClose: () => void }) {
   const loadT12 = useAppStore((s) => s.loadT12)
   const [state, setState] = useState<FileState>({ status: 'reading' })
+  const [pdf, setPdf] = useState<Uint8Array | null>(null)
   const kind = p.rentRoll.kind
   const [options, setOptionsRaw] = useState<T12Options>({ kind })
   const [mismatchOK, setMismatchOK] = useState(false)
@@ -53,8 +57,16 @@ export default function ImportT12Dialog({ property: p, file, onClose }: { proper
     let live = true
     file
       .arrayBuffer()
-      .then((buf) => readRentRollFile(file.name, new Uint8Array(buf), 'T-12'))
-      .then((grid) => live && setState({ status: 'read', grid }))
+      .then(async (buf) => {
+        const bytes = new Uint8Array(buf)
+        if (!isPdf(file.name)) {
+          const grid = await readRentRollFile(file.name, bytes, 'T-12')
+          if (live) setState({ status: 'read', grid })
+        } else if (live) {
+          setPdf(bytes)
+          setState({ status: 'pdf' })
+        }
+      })
       .catch((err) => live && setState({ status: 'unreadable', message: err instanceof Error ? err.message : 'Could not read the file' }))
     return () => {
       live = false
@@ -66,6 +78,16 @@ export default function ImportT12Dialog({ property: p, file, onClose }: { proper
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
+
+  // Another table from the PDF has other rows, so choices made by row number no longer apply.
+  const takeGrid = useCallback(
+    (grid: Cell[][]) => {
+      setOptionsRaw({ kind })
+      setMismatchOK(false)
+      setState({ status: 'read', grid })
+    },
+    [kind],
+  )
 
   const r = useMemo(() => (state.status === 'read' ? readT12(state.grid, options) : null), [state, options])
   const ready = r !== null && t12ReadyToLoad(r, mismatchOK)
@@ -102,6 +124,14 @@ export default function ImportT12Dialog({ property: p, file, onClose }: { proper
         <div className="flex-1 space-y-4 overflow-y-auto p-4 text-xs">
           {state.status === 'reading' && <p className="text-slate-400">Reading…</p>}
           {state.status === 'unreadable' && <p className="rounded-md bg-red-500/10 p-3 text-red-300">{state.message}</p>}
+
+          {pdf && (
+            <div className={state.status === 'pdf' ? '' : 'hidden'}>
+              <Suspense fallback={<p className="text-slate-400">Reading the PDF…</p>}>
+                <PdfImport bytes={pdf} kind="t12" onGrid={takeGrid} />
+              </Suspense>
+            </div>
+          )}
 
           {r && (
             <>
@@ -255,12 +285,17 @@ export default function ImportT12Dialog({ property: p, file, onClose }: { proper
           )}
 
           <p className="text-[10px] leading-snug text-slate-500">
-            One row per line item, one column per month (12 consecutive months), an optional Total column; {RENT_ROLL_EXTENSIONS.join(' or ')}. Yardi and AppFolio
+            One row per line item, one column per month (12 consecutive months), an optional Total column; {RENT_ROLL_EXTENSIONS.join(' or ')}, or the pages of a PDF. Yardi and AppFolio
             12-month statements and plain tables are recognized. T-12 values are marked ACT; the management fee stays the model’s % of EGI.
           </p>
         </div>
 
         <footer className="flex justify-end gap-2 border-t border-slate-700 p-3">
+          {pdf && state.status === 'read' && (
+            <button type="button" onClick={() => setState({ status: 'pdf' })} className="mr-auto rounded border border-slate-600 px-2.5 py-1 text-xs text-slate-200 hover:bg-slate-800">
+              ← Back to the PDF
+            </button>
+          )}
           <button type="button" onClick={onClose} className="rounded border border-slate-600 px-2.5 py-1 text-xs text-slate-200 hover:bg-slate-800">
             Cancel
           </button>
