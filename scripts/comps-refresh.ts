@@ -22,24 +22,25 @@ import type { CitywideSnapshot } from '../src/lib/citywide/types'
 import { buildComps, type Candidate, type RecordedPrice } from '../src/lib/comps/build'
 import { isLender, namesIn, ownerKey, priorOwner, sharesSurname, type PriorOwner } from '../src/lib/comps/owners'
 import { compsReport } from '../src/lib/comps/report'
-import { ADJOINING_M, CITY_LIST_YEAR, compGroup, COMPS_SINCE, NO_SIGNALS, NOMINAL_PRICE, outlineDistanceM, parseCityCode, type CityBuildingType, type CityCode } from '../src/lib/comps/rules'
+import { ADJOINING_M, CITY_LIST_YEAR, COMPS_SINCE, NO_SIGNALS, NOMINAL_PRICE, outlineDistanceM, parseCityCode, type CityCode } from '../src/lib/comps/rules'
+import { typeSale, useCodeGroup, type Filed2023 } from '../src/lib/comps/typing'
 import type { CompsSnapshot } from '../src/lib/comps/types'
 import { interiorPoint } from '../src/lib/geo'
 import { decodeLandUse } from '../src/lib/landUse'
-import { LAYERS, pvdLayer, type FeatureCollection } from '../src/services/providenceGis'
+import { LAYERS, PVD_NEIGHBORHOODS_LAYER, pvdLayer, type FeatureCollection } from '../src/services/providenceGis'
 
 const OUT = resolve('public/data/comps/sales.json')
 const REPORT = resolve('docs/comps-coverage.md')
 const PARCELS = pvdLayer(LAYERS.parcels)
 const VALID_SALES = 'https://services6.arcgis.com/wv9mHoqblhTsnqdG/arcgis/rest/services/Parcels_wCAMA_Valid_Sales_2024_Reval/FeatureServer/24'
 /** The city's January 2023 parcel file: the only one with a building type for every parcel. */
-const BUILDING_TYPES = 'https://services6.arcgis.com/wv9mHoqblhTsnqdG/arcgis/rest/services/Parcels_with_NBHD_Codes/FeatureServer/0'
+const FILE_2023 = 'https://services6.arcgis.com/wv9mHoqblhTsnqdG/arcgis/rest/services/Parcels_with_NBHD_Codes/FeatureServer/0'
 /** Tax rolls by fiscal year. Each lists owners as of about the December 31 a year and a half before it ends. */
 const TAX_ROLLS: Record<number, string> = { 2023: 'fd8d-n74v', 2024: 'xvti-7dtw', 2025: '6ub4-iebe', 2026: 'p9dd-mw2m' }
 const PAGE = 2_000
 const PARALLEL = 4
 const FIELDS =
-  'OBJECTID,PIN,PROPID,PlatNum,UnitNum,ParcAddress,MuniUseCode,SalePrice,SaleDate,LastBook,LastPage,AssessedValueTotal,GrBldgArea,NumUnits,YearBuilt,Owner1,Owner2'
+  'OBJECTID,PIN,PROPID,PlatNum,UnitNum,ParcAddress,MuniUseCode,SalePrice,SaleDate,LastBook,LastPage,AssessedValueTotal,GrBldgArea,NumUnits,YearBuilt,TaxRollYear,Owner1,Owner2'
 
 const LIST_FIELDS =
   'PROPID,PIN,PlatNum,UnitNum,ParcAddress,Primary_LUC,Building_Type,N_A_L__Code,GrBldgArea,NumUnits,YearBuilt,Sale_Date,Sale_Price,SaleDate,LastBook,LastPage'
@@ -140,18 +141,25 @@ async function assessed2026(parcelIds: string[]): Promise<Map<string, number>> {
 }
 
 /**
- * Building types in the 2023 parcel file, by lot and unit. On a condo lot the
- * file repeats one unit's record, so a unit's type is known only when it is that one.
+ * Parcels and condo units in the January 2023 file. Only its numbered columns
+ * are per unit: the building type comes from one unit of a condo lot, so it's
+ * kept only for that one. Owner columns are never requested.
  */
-async function types2023(pins: string[]): Promise<Map<string, string>> {
-  const pages = await inParallel(chunks([...new Set(pins)], 60), (some) =>
+async function filed2023(parcelIds: string[]): Promise<Map<string, Filed2023>> {
+  const [ID, USE_CODE, UNIT, GROSS_SF] = ['CAMAExtr_2', 'CAMAExtr_1', 'CAMAExtr_7', 'CAMAExt_40']
+  const pages = await inParallel(chunks([...new Set(parcelIds)], 60), (ids) =>
     getJSON<{ features: { attributes: Row }[]; exceededTransferLimit?: boolean }>(
-      `${BUILDING_TYPES}/query`,
-      new URLSearchParams({ where: `PIN_1 IN (${some.map((p) => `'${p}'`).join(',')})`, outFields: 'PIN_1,Unit,Building_T', returnDistinctValues: 'true', returnGeometry: 'false', f: 'json' }),
+      `${FILE_2023}/query`,
+      new URLSearchParams({ where: `${ID} IN (${ids.map((p) => `'${p}'`).join(',')})`, outFields: [ID, USE_CODE, UNIT, GROSS_SF, 'Unit', 'Building_T'].join(','), returnGeometry: 'false', f: 'json' }),
     ),
   )
-  if (pages.some((p) => p.exceededTransferLimit)) throw new Error('The 2023 parcel file returned only part of the building types')
-  return new Map(pages.flatMap((p) => p.features).map(({ attributes: r }) => [`${text(r.PIN_1)}/${text(r.Unit)}`, text(r.Building_T)]))
+  if (pages.some((p) => p.exceededTransferLimit)) throw new Error('The 2023 parcel file returned only part of the parcels')
+  return new Map(
+    pages.flatMap((p) => p.features).map(({ attributes: r }) => {
+      const type = text(r.Unit) === text(r[UNIT]) ? text(r.Building_T) : ''
+      return [text(r[ID]), { ...(type ? { type } : {}), useCode: text(r[USE_CODE]) || undefined, grossSF: num(r[GROSS_SF]) }]
+    }),
+  )
 }
 
 const text = (v: Row[string]) => (v === null || v === undefined ? '' : String(v).trim())
@@ -200,7 +208,7 @@ for (const [id, r] of parcels) {
   if (deedKey(r)) byDeed.set(deedKey(r), (byDeed.get(deedKey(r)) ?? new Set()).add(id))
 }
 
-const transfers = [...parcels.values()].filter((r) => compGroup(text(r.MuniUseCode)) && saleDay(r.SaleDate) >= COMPS_SINCE)
+const transfers = [...parcels.values()].filter((r) => useCodeGroup(text(r.MuniUseCode)) && saleDay(r.SaleDate) >= COMPS_SINCE)
 const priced = transfers.filter((r) => num(r.SalePrice) >= NOMINAL_PRICE)
 const samePlat = (a: Row, b: Row) => text(a.PlatNum) === text(b.PlatNum)
 const siblings = (r: Row) => (byOwner.get(ownerKey(text(r.Owner1))) ?? []).filter((s) => s !== r)
@@ -209,16 +217,19 @@ console.log(`  ${transfers.length} commercial transfers since ${COMPS_SINCE}, ${
 const wanted = new Set(priced.flatMap((r) => [r, ...siblings(r).filter((s) => !samePlat(r, s))]).map((r) => Number(r.OBJECTID)))
 const pricedIds = priced.map((r) => text(r.PROPID))
 const years = Object.keys(TAX_ROLLS).map(Number)
-const [shapes, values2026, onFile2023, ...rolls] = await Promise.all([
+const [shapes, values2026, onFile, ...rolls] = await Promise.all([
   outlines([...wanted]),
   assessed2026(pricedIds),
-  types2023([...priced, ...validRows].map((r) => text(r.PIN))),
+  filed2023([...transfers, ...validRows].map((r) => text(r.PROPID))),
   ...years.map((y) => rollOwners(y, pricedIds)),
 ])
-/** The city's building type for a sale, newest record first. */
-const cityType = (id: string, r: Row): CityBuildingType | undefined => {
-  const [listed, filed] = [buildingTypes.get(id), onFile2023.get(`${text(r.PIN)}/${text(r.UnitNum)}`)]
-  return listed ? { type: listed, year: 2024 } : filed ? { type: filed, year: 2023 } : undefined
+const layerYear = layerInfo.editingInfo?.dataLastEditDate ? new Date(layerInfo.editingInfo.dataLastEditDate).getUTCFullYear() : Number(retrievedAt.slice(0, 4))
+/** The 2024 list's building type for a sale: its own row, else the parcel's latest one. */
+const listedType = (id: string) => {
+  const own = buildingTypes.get(id)
+  if (own) return { type: own, thisSale: true }
+  const other = [...buildingTypes].filter(([k, type]) => type && k.startsWith(`${id.split('@')[0]}@`)).sort(([a], [b]) => b.localeCompare(a))[0]
+  return other && { type: other[1], thisSale: false }
 }
 
 const addressOf = (r: Row) => text(r.ParcAddress) || `Parcel ${text(r.PROPID)}`
@@ -235,11 +246,11 @@ const candidates = transfers.map((r): Candidate => {
   const shape = shapes.get(Number(r.OBJECTID))
   const useCode = text(r.MuniUseCode)
   const id = `${parcelId}@${saleDate}`
-  const { group, typedBy, conflict: typeConflict } = compGroup(useCode, lot?.osm, cityType(id, r))!
+  const grossSF = Math.round(num(r.GrBldgArea))
+  const { group, typedBy } = typeSale({ useCode, useCodeYear: num(r.TaxRollYear) || layerYear, grossSF, listed: listedType(id), filed: onFile.get(parcelId) })!
   const isPriced = num(r.SalePrice) >= NOMINAL_PRICE
   const point = lot?.point ?? (shape && interiorPoint(shape))
   const optional = {
-    typedBy,
     unit: text(r.UnitNum) || undefined,
     units: unitsOf(group, r),
     yearBuilt: builtIn(r),
@@ -278,15 +289,16 @@ const candidates = transfers.map((r): Candidate => {
     pin: text(r.PIN),
     address: addressOf(r),
     group,
+    typedBy,
     origin: 'parcel-layer',
     useCode,
     saleDate,
     price: num(r.SalePrice),
-    grossSF: Math.round(num(r.GrBldgArea)),
+    grossSF,
     ...defined(optional),
     retrievedAt,
   }
-  return { sale, signals, cityCode: cityCodes.get(id), typeConflict, assessed2026: values2026.get(parcelId), sellerFound }
+  return { sale, signals, cityCode: cityCodes.get(id), assessed2026: values2026.get(parcelId), sellerFound }
 })
 
 // Valid sales on the city's 2024 list that the parcel layer no longer shows as commercial, on the list's own figures.
@@ -296,9 +308,9 @@ for (const r of validRows) {
   const id = listId(r)
   const useCode = text(r.Primary_LUC).split(' - ')[0]
   const lot = lots.get(text(r.PIN))
-  const typed = compGroup(useCode, lot?.osm, cityType(id, r))
+  const grossSF = Math.round(num(r.GrBldgArea))
+  const typed = typeSale({ useCode, useCodeYear: Number(CITY_LIST_YEAR), grossSF, listed: listedType(id), filed: onFile.get(text(r.PROPID)) })
   if (!typed || cityCodes.get(id) !== 'valid' || inLayer.has(id) || !listDay(r).startsWith(CITY_LIST_YEAR)) continue
-  const { conflict: typeConflict, ...type } = typed
   const now = parcels.get(text(r.PROPID))
   // The list's deed columns come from the parcel record, so they are this sale's only when the dates agree.
   const deedIsThisSale = r.SaleDate ? isoDay(Number(r.SaleDate)) === listDay(r) : false
@@ -308,15 +320,15 @@ for (const r of validRows) {
       parcelId: text(r.PROPID),
       pin: text(r.PIN),
       address: addressOf(r),
-      ...type,
+      ...typed,
       origin: 'city-2024-list',
       useCode,
       saleDate: listDay(r),
       price: num(r.Sale_Price),
-      grossSF: Math.round(num(r.GrBldgArea)),
+      grossSF,
       ...defined({
         unit: text(r.UnitNum) || undefined,
-        units: unitsOf(type.group, r),
+        units: unitsOf(typed.group, r),
         yearBuilt: builtIn(r),
         book: (deedIsThisSale && text(r.LastBook)) || undefined,
         page: (deedIsThisSale && text(r.LastPage)) || undefined,
@@ -327,7 +339,6 @@ for (const r of validRows) {
     },
     signals: NO_SIGNALS,
     cityCode: 'valid',
-    typeConflict,
     residentialNow: decodeLandUse(text(now?.MuniUseCode))?.category === 'residential',
   })
 }
@@ -356,9 +367,9 @@ const snapshot: CompsSnapshot = {
     sources: [
       { name: 'City of Providence ArcGIS Online – Parcels with CAMA (Parcel_Zoning_FL)', url: PARCELS },
       { name: 'City of Providence ArcGIS Online – 2024 valid sales (Parcels_wCAMA_Valid_Sales_2024_Reval)', url: VALID_SALES },
-      { name: 'City of Providence ArcGIS Online – building types, January 2023 (Parcels_with_NBHD_Codes)', url: BUILDING_TYPES },
+      { name: 'City of Providence ArcGIS Online – parcels and building types, January 2023 (Parcels_with_NBHD_Codes)', url: FILE_2023 },
       ...years.map((y) => ({ name: `City of Providence Open Data – ${y} Property Tax Roll`, url: `https://data.providenceri.gov/resource/${TAX_ROLLS[y]}.json` })),
-      { name: 'OpenStreetMap contributors (ODbL), via the citywide snapshot', url: 'https://www.openstreetmap.org/copyright' },
+      { name: 'City of Providence ArcGIS Online – neighborhoods, via the citywide snapshot', url: PVD_NEIGHBORHOODS_LAYER },
     ],
     coverage,
   },

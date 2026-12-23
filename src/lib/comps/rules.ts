@@ -1,9 +1,6 @@
 import type { MultiPolygon, Polygon, Position } from 'geojson'
 import type { ISODate } from '../../types'
-import { commercialType } from '../citywide/estimate'
-import type { CitywideParcel } from '../citywide/types'
-import { decodeLandUse } from '../landUse'
-import type { CompCheck, CompGroup, CompReview, CompSale, ReviewReason } from './types'
+import type { CompCheck, CompReview, CompSale, ReviewReason } from './types'
 
 /** Which transfers count as sales. Pure: the refresh script passes in the city's records and yes/no signals, never names. */
 
@@ -117,54 +114,6 @@ export function classifySale(s: SaleFacts, { signals, code, samePriceAndDate, de
   if (samePriceAndDate) return { status: 'review', reason: 'same-price-and-date' }
   if (code === 'valid') return { status: 'kept', check: 'city-verified' }
   return ours ?? { status: 'kept', check: s.saleDate.startsWith(CITY_LIST_YEAR) ? 'not-on-2024-list' : 'passed-checks' }
-}
-
-/**
- * Office or retail, from the building type on the city's 2024 list ("18B -
- * Office Bldg Class B", "17 - Store"). Undefined for types that are neither or
- * could be either: garages, theaters, service shops, storage, mills.
- */
-export function cityBuildingUse(buildingType: string | undefined): 'office' | 'retail' | undefined {
-  const type = buildingType ?? ''
-  if (/^(18[A-Z]?|19|56M?)\b/.test(type)) return 'office'
-  // Stores and strip retail, supermarkets, restaurants, bars, fast food, gas marts and retail condos.
-  if (/^(17E?|171|15R|21|22|30A?|33|45|90|91)\b/.test(type)) return 'retail'
-  return undefined
-}
-
-/** The city's building type: for this sale on its 2024 list, else for the parcel in its January 2023 file. */
-export interface CityBuildingType {
-  type: string
-  year: 2023 | 2024
-}
-
-/** OpenStreetMap tags said one thing and the city another. The city wins. */
-export interface TypeConflict {
-  osm: 'office' | 'retail'
-  city: CityBuildingType
-}
-
-/**
- * The comps group of a city use code; undefined when it isn't a building we
- * compare (vacant land, utilities, houses). Office and retail come from the
- * OpenStreetMap tags on the lot, unless the city types the building otherwise:
- * then the city's type decides, and one that is neither office nor retail (a
- * garage, a hotel) leaves it untyped. Without tags, only the 2024 list types a sale.
- */
-export function compGroup(
-  useCode: string | undefined,
-  osm?: CitywideParcel['osm'],
-  city?: CityBuildingType,
-): { group: CompGroup; typedBy?: CompSale['typedBy']; conflict?: TypeConflict } | undefined {
-  const category = decodeLandUse(useCode)?.category
-  if (category === 'multifamily' || category === 'mixed-use' || category === 'industrial') return { group: category }
-  if (category !== 'commercial') return undefined
-  const tags = commercialType(osm ?? { office: 0, retail: 0 }).type
-  const use = cityBuildingUse(city?.type)
-  const byCity = use ? { group: use, typedBy: 'city' as const } : { group: 'commercial-untyped' as const }
-  if (tags === 'commercial') return city?.year === 2024 ? byCity : { group: 'commercial-untyped' }
-  if (!city?.type || use === tags) return { group: tags, typedBy: 'osm' }
-  return { ...byCity, conflict: { osm: tags, city } }
 }
 
 const M_PER_DEG_LAT = 111_320

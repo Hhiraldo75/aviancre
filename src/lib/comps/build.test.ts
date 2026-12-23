@@ -4,7 +4,7 @@ import { NO_SIGNALS } from './rules'
 import type { CompReview, CompSale, ReviewSale } from './types'
 
 const candidate = (parcelId: string, saleDate: string, over: Partial<Candidate['sale']> = {}, rest: Partial<Candidate> = {}): Candidate => ({
-  sale: { id: `${parcelId}@${saleDate}`, parcelId, pin: '1', address: `${parcelId} Example St`, group: 'retail', origin: 'parcel-layer', useCode: '06', saleDate, price: 1_000_000, grossSF: 5_000, assessed: 800_000, retrievedAt: '2026-12-22', ...over },
+  sale: { id: `${parcelId}@${saleDate}`, parcelId, pin: '1', address: `${parcelId} Example St`, group: 'retail', typedBy: { from: 'city-2023-file', year: 2023, building: '17 - Store' }, origin: 'parcel-layer', useCode: '06', saleDate, price: 1_000_000, grossSF: 5_000, assessed: 800_000, retrievedAt: '2026-12-22', ...over },
   signals: NO_SIGNALS,
   ...rest,
 })
@@ -63,10 +63,20 @@ describe('buildComps', () => {
     ])
   })
 
-  it('reports the sales the city types otherwise, unless they are excluded', () => {
-    const typeConflict = { osm: 'retail' as const, city: { type: '37 - Hotel', year: 2023 as const } }
-    const { coverage } = build([candidate('a', '2025-01-01', { group: 'commercial-untyped' }, { typeConflict }), candidate('b', '2025-01-02', { price: 0 }, { typeConflict })])
-    expect(coverage.typing.conflicts).toEqual([{ address: 'a Example St', saleDate: '2025-01-01', group: 'commercial-untyped', osm: 'retail', cityType: '37 - Hotel', year: 2023 }])
+  it('counts what typed each comp, and lists the ones changed since 2023', () => {
+    const typed = (id: string, day: string, over: Partial<CompSale>) => candidate(id, day, over)
+    const untyped = { group: 'commercial-untyped' as const }
+    const changed = { from: 'city-2023-file' as const, year: 2023, building: '17 - Store', changed: { grossSF: 400 } }
+    const { coverage } = build([
+      typed('a', '2025-01-01', {}),
+      typed('b', '2025-01-02', { ...untyped, typedBy: changed }),
+      typed('c', '2025-01-03', { ...untyped, typedBy: { from: 'city-2024-list', year: 2024, building: '24 - Parking Gara' } }),
+      typed('d', '2025-01-04', { ...untyped, unit: '2A', typedBy: { from: 'use-code', year: 2025 } }),
+      typed('e', '2025-01-05', { price: 0, ...untyped, typedBy: changed }),
+    ])
+    expect(coverage.typing.by).toEqual({ 'city-2023-file': 1, changed: 1, 'other-use': 1, 'no-type': 1 })
+    expect(coverage.typing.unitsWithoutType).toBe(1)
+    expect(coverage.typing.changed.map((s) => s.address)).toEqual(['b Example St'])
   })
 
   it('doesn’t take one parcel recorded in both city layers for two', () => {

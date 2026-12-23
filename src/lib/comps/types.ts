@@ -20,6 +20,17 @@ export type CompGroup = 'office' | 'retail' | 'industrial' | 'multifamily' | 'mi
  */
 export type CompCheck = 'city-verified' | 'passed-checks' | 'not-on-2024-list' | 'approved'
 
+/** Which of the city's records typed a sale (`typing.ts`). */
+export interface TypeSource {
+  from: 'city-2024-list' | 'city-2023-file' | 'use-code'
+  /** Of the record: for a use code, its tax roll or list. */
+  year: number
+  /** The city's building type as written, e.g. "17 - Store". */
+  building?: string
+  /** 2023 figures that have since changed materially, which leaves the sale untyped. */
+  changed?: { useCode?: string; grossSF?: SF }
+}
+
 export interface CompSale {
   /** Parcel id and sale date: `020-0070-0000@2024-03-19`. */
   id: string
@@ -29,8 +40,8 @@ export interface CompSale {
   address: string
   unit?: string
   group: CompGroup
-  /** What typed an office or retail sale, which the use code can't: OpenStreetMap tags on the lot, or the city's building type, which wins when they disagree. */
-  typedBy?: 'osm' | 'city'
+  /** The city record that settled the group, or left it open. */
+  typedBy: TypeSource
   /**
    * parcel-layer: the parcel's latest transfer. city-2024-list: a sale the
    * parcel layer no longer shows, with the 2024 list's price, date and building SF.

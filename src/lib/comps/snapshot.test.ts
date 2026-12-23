@@ -6,6 +6,7 @@ import { COMP_REVIEWS } from '../../data/compReviews'
 import { compsReport } from './report'
 import { COMPS_SINCE, decisionFor, NOMINAL_PRICE, RATIO_RANGE } from './rules'
 import { COMP_GROUPS, groupStats } from './stats'
+import { buildingGroup, useCodeGroup } from './typing'
 import type { CompsSnapshot } from './types'
 
 const snapshot = JSON.parse(readFileSync(resolve('public/data/comps/sales.json'), 'utf8')) as CompsSnapshot
@@ -47,6 +48,15 @@ describe('committed comps snapshot', () => {
   it('has no two undecided comps at the same price on the same day', () => {
     const undecided = sales.filter((s) => !decisionFor(s, COMP_REVIEWS)).map((s) => `${s.saleDate}@${s.price}`)
     expect(new Set(undecided).size).toBe(undecided.length)
+  })
+
+  it('types every comp from the city’s records, and never a changed one', () => {
+    for (const s of [...sales, ...review]) {
+      expect(['city-2024-list', 'city-2023-file', 'use-code']).toContain(s.typedBy.from)
+      if (s.typedBy.changed) expect([s.address, s.group]).toEqual([s.address, 'commercial-untyped'])
+      else if (s.typedBy.from !== 'use-code') expect([s.address, s.group]).toEqual([s.address, buildingGroup(s.typedBy.building) ?? 'commercial-untyped'])
+      else expect([s.address, s.group]).toEqual([s.address, useCodeGroup(s.useCode)])
+    }
   })
 
   it('follows every decision on file', () => {

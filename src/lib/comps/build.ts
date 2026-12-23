@@ -1,7 +1,8 @@
 import type { ISODate } from '../../types'
-import { classifySale, CITY_LIST_YEAR, decisionFor, keepHistory, NOMINAL_PRICE, ourRules, saleRatio, type CityCode, type ExcludeReason, type SaleSignals, type TypeConflict } from './rules'
+import { classifySale, CITY_LIST_YEAR, decisionFor, keepHistory, NOMINAL_PRICE, ourRules, saleRatio, type CityCode, type ExcludeReason, type SaleSignals } from './rules'
 import { COMP_GROUPS, groupStats } from './stats'
-import type { CompsCoverage } from './report'
+import { buildingGroup } from './typing'
+import type { CompsCoverage, TypingOutcome } from './report'
 import type { CompReview, CompSale, PriceTwin, ReviewSale } from './types'
 
 /** One commercial sale, with what the refresh found out about it. No names. */
@@ -9,8 +10,6 @@ export interface Candidate {
   sale: Omit<CompSale, 'check' | 'ratio'>
   signals: SaleSignals
   cityCode?: CityCode
-  /** The city types the building otherwise than its OpenStreetMap tags. */
-  typeConflict?: TypeConflict
   /** On the 2024 list as commercial, but the city now records a house of up to 5 units. */
   residentialNow?: boolean
   /** Assessed value on the 2026 tax roll, for reference. */
@@ -98,7 +97,9 @@ export function buildComps(input: {
   const passed = inListYear.filter((r) => verdict(r) === 'passed')
   const valid = inListYear.filter((r) => r.cityCode === 'valid')
   const multi = inListYear.filter((r) => r.cityCode === 'multi-parcel')
-  const officeRetail = sales.filter((s) => ['office', 'retail', 'commercial-untyped'].includes(s.group))
+  /** What settled a sale's group, or why nothing did. */
+  const typing = ({ group, typedBy: t }: CompSale): TypingOutcome =>
+    t.changed ? 'changed' : group !== 'commercial-untyped' ? t.from : t.building && !buildingGroup(t.building) ? 'other-use' : 'no-type'
   const seen = [...results.map((r) => ({ ...r.sale, ratio: ratioOf(r.sale), ratio2026: ratio2026Of(r) })), ...input.previous.sales, ...input.previous.review]
   const excludedFrom = (rs: typeof results) => count(rs.flatMap((r): ExcludeReason[] => (r.outcome.status === 'excluded' ? [r.outcome.reason] : [])))
 
@@ -133,12 +134,10 @@ export function buildComps(input: {
       passedNotOnList: passed.filter((r) => !r.cityCode).length,
     },
     typing: {
-      osm: officeRetail.filter((s) => s.typedBy === 'osm').length,
-      city: officeRetail.filter((s) => s.typedBy === 'city').length,
-      none: officeRetail.filter((s) => !s.typedBy).length,
-      osmCondos: officeRetail.filter((s) => s.typedBy === 'osm' && s.unit).length,
-      conflicts: results.flatMap(({ sale, typeConflict: t, outcome }) =>
-        t && outcome.status !== 'excluded' ? [defined({ address: sale.address, unit: sale.unit, saleDate: sale.saleDate, group: sale.group, osm: t.osm, cityType: t.city.type, year: t.city.year })] : [],
+      by: count(sales.map(typing)),
+      unitsWithoutType: sales.filter((s) => s.unit && typing(s) === 'no-type').length,
+      changed: [...sales, ...review].flatMap((s) =>
+        s.typedBy.changed ? [defined({ address: s.address, unit: s.unit, saleDate: s.saleDate, useCode: s.useCode, grossSF: s.grossSF, typedBy: s.typedBy, onHold: 'reason' in s ? true : undefined })] : [],
       ),
     },
     decisions: decisions.map((d) => {

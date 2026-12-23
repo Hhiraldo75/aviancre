@@ -3,6 +3,7 @@ import { submarketFor } from '../citywide/submarket'
 import { fmt } from '../format'
 import { CHECK_LABELS } from './report'
 import { COMP_GROUPS, countsInMedian, groupStats, MIN_FOR_MEDIAN, pricePerSF, restsOnFew } from './stats'
+import { typeNote } from './typing'
 import type { CompCheck, CompGroup, CompSale, GroupStats, MedianStat } from './types'
 
 /** What the Analyst view shows of the real comps. */
@@ -15,6 +16,8 @@ export interface CompRow {
   perUnit?: number
   label: string
   inMedians: boolean
+  /** What typed it, with its source and year: "Store (city’s 2023 parcel file)". */
+  typeNote: string
   /** Where this record comes from: "City parcel layer · deed 14326/204". */
   source: string
 }
@@ -50,6 +53,7 @@ function section(group: CompGroup, sales: CompSale[], submarket: SubmarketId | u
         ...(sale.units ? { perUnit: sale.price / sale.units } : {}),
         label: CHECK_LABELS[sale.check],
         inMedians: countsInMedian(sale),
+        typeNote: typeNote(sale),
         source: sale.book && sale.page ? `${record} · deed ${sale.book}/${sale.page}` : record,
       }
     })
@@ -59,7 +63,7 @@ function section(group: CompGroup, sales: CompSale[], submarket: SubmarketId | u
 
 /**
  * The comps for a property at its analysis date: its own type and, for office
- * and retail, the commercial sales whose type isn't recorded, always apart.
+ * and retail, the sales the city's records leave untyped, always apart.
  */
 export function compSections(sales: CompSale[], property: { assetType: AssetType; submarket?: SubmarketId }, asOf: ISODate): CompSection[] {
   const known = sales.filter((s) => s.saleDate <= asOf)

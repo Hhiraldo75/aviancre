@@ -1,7 +1,12 @@
 import { fmt } from '../format'
+import { decodeLandUse } from '../landUse'
 import { CITY_LIST_YEAR, COMPS_SINCE, NOMINAL_PRICE, RATIO_RANGE, type ExcludeReason } from './rules'
 import { COMP_GROUPS, FEW_SALES, MIN_FOR_MEDIAN, pricePerSF, restsOnFew } from './stats'
-import type { CompCheck, CompGroup, CompReview, CompsSnapshot, GroupStats, MedianStat, PriceTwin, ReviewReason, ReviewSale } from './types'
+import { buildingName, MATERIAL_SF_CHANGE } from './typing'
+import type { CompCheck, CompGroup, CompReview, CompSale, CompsSnapshot, GroupStats, MedianStat, PriceTwin, ReviewReason, ReviewSale } from './types'
+
+/** What settled a comp's type, or why it has none. */
+export type TypingOutcome = 'city-2024-list' | 'city-2023-file' | 'use-code' | 'changed' | 'other-use' | 'no-type'
 
 /** Every transfer the refresh looked at, counted: saved in the snapshot and printed in docs/comps-coverage.md. */
 export interface CompsCoverage {
@@ -26,14 +31,12 @@ export interface CompsCoverage {
     passedOurRules: number
     passedNotOnList: number
   }
-  /** Office, retail and untyped comps by what typed them; `osmCondos` are units typed from tags on the whole lot. */
   typing: {
-    osm: number
-    city: number
-    none: number
-    osmCondos: number
-    /** Sales the city types otherwise than their OpenStreetMap tags, and the group they went to. */
-    conflicts: { address: string; unit?: string; saleDate: string; group: CompGroup; osm: 'office' | 'retail'; cityType: string; year: 2023 | 2024 }[]
+    by: Partial<Record<TypingOutcome, number>>
+    /** Condo units the city's records have no building type for. */
+    unitsWithoutType: number
+    /** Left untyped: the use code or size has changed materially since 2023. */
+    changed: (Pick<CompSale, 'address' | 'unit' | 'saleDate' | 'useCode' | 'grossSF' | 'typedBy'> & { onHold?: boolean })[]
   }
   /** Every decision on file, with its sale's date and ratios when the sale is still in the data. */
   decisions: (Omit<CompReview, 'id'> & { saleDate?: string; ratio?: number; ratio2026?: number; book?: string; page?: string })[]
@@ -74,6 +77,14 @@ export const CHECK_LABELS: Record<CompCheck, string> = {
   'not-on-2024-list': "Not on the city's 2024 list",
   approved: 'Approved after review',
 }
+const TYPING: Record<TypingOutcome, string> = {
+  'city-2024-list': "Building type, city's 2024 list",
+  'city-2023-file': "Building type, city's January 2023 parcel file",
+  'use-code': 'City use code (apartments, mixed use or industrial)',
+  changed: 'Untyped. Use code or size changed since 2023',
+  'other-use': "Untyped. The city's type is another use, or could be several",
+  'no-type': 'Untyped. A commercial use code and no building type',
+}
 const CHECKS = Object.keys(CHECK_LABELS) as CompCheck[]
 
 const sum = (r: Partial<Record<string, number>>) => Object.values(r).reduce<number>((s, n) => s + (n ?? 0), 0)
@@ -81,14 +92,8 @@ const share = (n: number, of: number) => (of ? fmt.pct(n / of, 0) : '0%')
 const stat = (m: MedianStat, unit = '') => `${m.median === null ? '–' : `${fmt.usd(m.median)}${unit}`} (${m.count}${restsOnFew(m) ? ', few' : ''})`
 const times = (n: number | undefined) => (n === undefined ? '–' : `${n.toFixed(2)}x`)
 export const deed = (s: { book?: string; page?: string }) => (s.book && s.page ? `${s.book}/${s.page}` : '–')
+const useName = (code: string) => decodeLandUse(code)?.label ?? code
 const at = (s: { address: string; unit?: string }) => `${s.address}${s.unit ? `, unit ${s.unit}` : ''}`
-
-/** "24 - Parking Gara" is "Parking Garage": the city's field cuts names short. */
-const CUT_SHORT: Record<string, string> = { 'Parking Gara': 'Parking garage', 'Telephone Bl': 'Telephone building', 'Office Bldg Class B': 'Office building, class B', 'Service Shop': 'Service shop' }
-const cityTypeName = (type: string) => {
-  const name = type.replace(/^\S+ - /, '')
-  return CUT_SHORT[name] ?? name
-}
 
 /** The same deed on another parcel is one sale under two lot numbers, or one deed for two lots. */
 const twinText = (s: ReviewSale) => (t: PriceTwin) => `${t.address}, deed ${deed(t)}${deed(t) !== '–' && deed(t) === deed(s) ? ' (the same deed)' : ''}`
@@ -155,18 +160,28 @@ export function compsReport({ meta, sales, review }: CompsSnapshot): string {
     `|---|${CHECKS.map(() => '---:|').join('')}---:|`,
     ...Object.entries(c.byYear).map(([y, n]) => `| ${y} | ${CHECKS.map((k) => n[k] ?? 0).join(' | ')} | ${sum(n)} |`),
     '',
-    '## Office, retail or not recorded',
+    '## Where each type comes from',
     '',
-    `The city's use codes don't separate office from retail. ${c.typing.osm} comps are typed from the OpenStreetMap tags in the citywide snapshot, ${c.typing.city} from the city's building type, and ${c.typing.none} have neither, or a city type that is neither (such as a service shop or garage). Those are in their own group and in no office or retail median.`,
-    ...(c.typing.osmCondos ? ['', `${c.typing.osmCondos} of them are condo units typed from tags anywhere on their lot, which may belong to another unit.`] : []),
-    ...(c.typing.conflicts.length
+    `One rule for every comp: the building type on the city's ${CITY_LIST_YEAR} list, else in its January 2023 parcel file, else its use code, which doesn't separate office from retail. A type that is none of the groups above (a garage, a hotel) leaves the use code to decide. OpenStreetMap tags are not used.`,
+    '',
+    '| | Comps |',
+    '|---|---:|',
+    ...(Object.keys(TYPING) as TypingOutcome[]).map((k) => `| ${TYPING[k]} | ${c.typing.by[k] ?? 0} |`),
+    '',
+    `The last three are the "${COMP_GROUPS.find((g) => g.id === 'commercial-untyped')!.label}" group, in no other type's median. On a condo lot the 2023 file repeats one unit's type for every unit, so it only counts when the unit matches: ${c.typing.unitsWithoutType} condo units have no type of their own.`,
+    ...(c.typing.changed.length
       ? [
           '',
-          `Where the city types a building otherwise than its OpenStreetMap tags, the city wins. Its type comes from the ${CITY_LIST_YEAR} list, else from its parcel file of January 2023, which can predate the sale. That file repeats one unit's type across a condo lot, so it only counts for a condo when the unit matches.`,
+          `### Changed since 2023 (${c.typing.changed.length})`,
           '',
-          '| Address | Sale date | OpenStreetMap | City building type | Now listed under |',
-          '|---|---|---|---|---|',
-          ...c.typing.conflicts.map((t) => `| ${at(t)} | ${t.saleDate} | ${fmt.label(t.osm)} | ${cityTypeName(t.cityType)} (${t.year}) | ${COMP_GROUPS.find((g) => g.id === t.group)!.label} |`),
+          `Left untyped because the use code moved to another category or the building size changed by ${fmt.pct(MATERIAL_SF_CHANGE, 0)} or more. The ${CITY_LIST_YEAR} list's type for its own sale stands, since it is newer. The end of a tax stabilization agreement is not a change of use.`,
+          '',
+          '| Address | Sale date | 2023 building type | Use code, 2023 | Use code, now | SF, 2023 | SF, now |',
+          '|---|---|---|---|---|---:|---:|',
+          ...c.typing.changed.map(
+            (s) =>
+              `| ${at(s)}${s.onHold ? ' (on hold)' : ''} | ${s.saleDate} | ${s.typedBy.building ? buildingName(s.typedBy.building) : '–'} | ${s.typedBy.changed?.useCode ? useName(s.typedBy.changed.useCode) : 'Same'} | ${useName(s.useCode)} | ${s.typedBy.changed?.grossSF !== undefined ? fmt.int(s.typedBy.changed.grossSF) : 'Same'} | ${fmt.int(s.grossSF)} |`,
+          ),
         ]
       : []),
     '',

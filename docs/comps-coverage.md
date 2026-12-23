@@ -39,14 +39,14 @@ Price per SF of gross building area, using the city's current building size (its
 
 | Type | Listed | City-verified $/gross SF | Combined $/gross SF | Listed, not in medians |
 |---|---:|---:|---:|---:|
-| Multifamily | 58 | $147 (16) | $138 (54) | 4 |
-| Mixed use | 63 | $142 (15) | $154 (63) | 0 |
-| Industrial | 14 | $39 (6, few) | $49 (14) | 0 |
-| Retail | 26 | $182 (11) | $264 (25) | 1 |
-| Office | 12 | $104 (9, few) | $104 (11) | 1 |
-| Commercial, type not recorded | 103 | $150 (7, few) | $156 (95) | 8 |
+| Multifamily | 56 | $147 (16) | $138 (52) | 4 |
+| Mixed use | 45 | $141 (12) | $147 (45) | 0 |
+| Industrial | 13 | $39 (6, few) | $47 (13) | 0 |
+| Retail | 49 | $223 (12) | $192 (46) | 3 |
+| Office | 24 | $104 (11) | $127 (21) | 3 |
+| Commercial, type not recorded | 89 | $150 (7, few) | $150 (85) | 4 |
 
-Multifamily per unit: $151,250/unit (16) city-verified, $150,100/unit (54) combined.
+Multifamily per unit: $151,250/unit (16) city-verified, $150,100/unit (52) combined.
 
 ## By year
 
@@ -57,21 +57,66 @@ Multifamily per unit: $151,250/unit (16) city-verified, $150,100/unit (54) combi
 | 2025 | 0 | 63 | 0 | 3 | 66 |
 | 2026 | 0 | 73 | 0 | 3 | 76 |
 
-## Office, retail or not recorded
+## Where each type comes from
 
-The city's use codes don't separate office from retail. 22 comps are typed from the OpenStreetMap tags in the citywide snapshot, 16 from the city's building type, and 103 have neither, or a city type that is neither (such as a service shop or garage). Those are in their own group and in no office or retail median.
+One rule for every comp: the building type on the city's 2024 list, else in its January 2023 parcel file, else its use code, which doesn't separate office from retail. A type that is none of the groups above (a garage, a hotel) leaves the use code to decide. OpenStreetMap tags are not used.
 
-11 of them are condo units typed from tags anywhere on their lot, which may belong to another unit.
+| | Comps |
+|---|---:|
+| Building type, city's 2024 list | 59 |
+| Building type, city's January 2023 parcel file | 117 |
+| City use code (apartments, mixed use or industrial) | 11 |
+| Untyped. Use code or size changed since 2023 | 37 |
+| Untyped. The city's type is another use, or could be several | 29 |
+| Untyped. A commercial use code and no building type | 23 |
 
-Where the city types a building otherwise than its OpenStreetMap tags, the city wins. Its type comes from the 2024 list, else from its parcel file of January 2023, which can predate the sale. That file repeats one unit's type across a condo lot, so it only counts for a condo when the unit matches.
+The last three are the "Commercial, type not recorded" group, in no other type's median. On a condo lot the 2023 file repeats one unit's type for every unit, so it only counts when the unit matches: 18 condo units have no type of their own.
 
-| Address | Sale date | OpenStreetMap | City building type | Now listed under |
-|---|---|---|---|---|
-| 271 Reservoir Ave | 2026-12-02 | Retail | Service shop (2023) | Commercial, type not recorded |
-| 5 Memorial Blvd | 2024-04-02 | Retail | Parking garage (2024) | Commercial, type not recorded |
-| 156 Westminster St | 2024-12-16 | Retail | Office building, class B (2024) | Office |
-| 12 Parsonage St | 2026-11-10 | Office | Telephone building (2023) | Commercial, type not recorded |
-| 139 Mathewson St | 2026-07-01 | Retail | Hotel (2023) | Commercial, type not recorded |
+### Changed since 2023 (39)
+
+Left untyped because the use code moved to another category or the building size changed by 10% or more. The 2024 list's type for its own sale stands, since it is newer. The end of a tax stabilization agreement is not a change of use.
+
+| Address | Sale date | 2023 building type | Use code, 2023 | Use code, now | SF, 2023 | SF, now |
+|---|---|---|---|---|---:|---:|
+| 438 Broadway St | 2026-11-18 | Office building | Commercial (class II) | Mixed use, up to 5 units | Same | 4,193 |
+| 531 Smith St | 2026-09-01 | Store | Commercial (class II) | Apartments, 6–10 units | 2,378 | 8,192 |
+| 528 Charles St | 2026-08-18 | 6+ apartments | Mixed use | Apartments, 6–10 units | Same | 8,662 |
+| 1279 Chalkstone Ave | 2026-07-29 | Stores and apartments | Same | Mixed use, up to 5 units | 2,448 | 3,306 |
+| 20 Westminster St | 2026-07-10 | Office building | Commercial (class II) | Mixed use, 6–10 units | Same | 15,708 |
+| 544 Douglas Ave | 2026-05-01 | Office building | Mixed use | Commercial (class II) | Same | 6,864 |
+| 786 Eddy St | 2026-04-17 | Stores and apartments | Same | Mixed use, up to 5 units | 2,325 | 2,820 |
+| 123 North Main | 2026-04-09 | Office and retail | Commercial (class II) | Mixed use, up to 5 units | Same | 7,530 |
+| 488 Smith St | 2026-03-02 | Store | Same | Commercial (class II) | 1,856 | 2,125 |
+| 347 Douglas Ave | 2026-01-30 | Restaurant | Same | Mixed use, up to 5 units | 945 | 5,880 |
+| 93 Eddy St | 2026-01-23 | Stores and apartments | Commercial (class II) | Mixed use, up to 5 units | Same | 4,685 |
+| 1264 Elmwood Ave | 2025-12-26 | Stores and apartments | Same | Mixed use, up to 5 units | 2,899 | 3,399 |
+| 12 Governor St | 2025-12-09 | Nightclub or bar | Same | Commercial (class II) | 938 | 1,118 |
+| 361 West Fountain | 2025-11-26 | Industrial | Industrial | Commercial (class II) | Same | 9,768 |
+| 136 Silver Lake Ave | 2025-11-26 | Industrial | Industrial | Commercial (class II) | Same | 23,375 |
+| 160 Narragansett Ave | 2025-10-10 | Industrial | Industrial | Commercial (class II) | Same | 12,489 |
+| 1413 Broad St | 2025-10-02 | Three family | Two- to five-family home | Mixed use, up to 5 units | Same | 4,191 |
+| 369 South Main | 2025-09-30 | Offices and apartments | Commercial (class II) | Mixed use, up to 5 units | Same | 5,796 |
+| 432 Manton Ave | 2025-09-04 | Stores and apartments | Commercial (class II) | Mixed use, 6–10 units | Same | 11,142 |
+| 7 Dike St | 2025-08-12 | Mill building | Industrial | Commercial (class II) | Same | 8,500 |
+| 117 Broadway St | 2025-08-01 | Office and warehouse | Commercial (class II) | Mixed use, up to 5 units | 6,618 | 10,062 |
+| 115 Harris Ave | 2025-08-01 | Industrial | Same | Industrial | 18,968 | 21,032 |
+| 21 Meeting St | 2025-05-29 | Office building | Charitable | Commercial (class II) | Same | 5,043 |
+| 184 Broad St | 2025-05-23 | Office building | Religious | Commercial (class II) | Same | 17,832 |
+| 162 O Connell St | 2025-04-14 | Warehouse | Industrial | Commercial (class II) | Same | 11,674 |
+| 78 Pearl St | 2025-01-31 | Restaurant | Commercial (class II) | Mixed use, up to 5 units | Same | 2,588 |
+| 1037 Chalkstone Ave | 2024-05-02 | Restaurant | Same | Commercial (class II) | 11,796 | 1,217 |
+| 139 Knight St | 2023-11-30 | Offices and apartments | Charitable | Mixed use, up to 5 units | Same | 7,725 |
+| 475 Smith St | 2023-10-17 | Club or lodge | Charitable | Commercial (class II) | Same | 7,944 |
+| 40 Melrose St | 2023-09-07 | Day care | Same | Commercial (class II) | 4,690 | 5,390 |
+| 1153 Westminster St | 2023-08-18 | – | Commercial/industrial vacant land | Commercial (class II) | 0 | 3,160 |
+| 379 Charles St | 2023-07-24 | Pre-engineered warehouse | Industrial | Commercial (class II) | Same | 7,693 |
+| 11 Ricom Way | 2023-06-14 | Warehouse | Industrial | Commercial (class II) | Same | 9,000 |
+| 734 Hartford Ave | 2023-06-05 | Pre-engineered warehouse | Same | Commercial (class II) | 2,448 | 4,156 |
+| 479 Washington St | 2023-05-26 | Stores and apartments | Mixed use | Commercial (class II) | Same | 5,014 |
+| 1150 Elmwood Ave | 2023-04-28 | Restaurant | Same | Commercial (class II) | 1,892 | 2,174 |
+| 15 Edna St | 2023-03-07 | Industrial | Industrial | Commercial (class II) | Same | 1,600 |
+| 262 Charles St (on hold) | 2026-07-30 | Store | Same | Commercial (class II) | 2,013 | 6,026 |
+| 11 Higgins Ave (on hold) | 2025-07-18 | 6+ apartments | Charitable | Commercial (class II) | Same | 8,269 |
 
 ## Needs review
 
@@ -141,9 +186,9 @@ Approved and rejected sales. A refresh reads these before any rule, so it never 
 
 - City of Providence ArcGIS Online – Parcels with CAMA (Parcel_Zoning_FL): https://services6.arcgis.com/wv9mHoqblhTsnqdG/arcgis/rest/services/Parcel_Zoning_FL/FeatureServer/0
 - City of Providence ArcGIS Online – 2024 valid sales (Parcels_wCAMA_Valid_Sales_2024_Reval): https://services6.arcgis.com/wv9mHoqblhTsnqdG/arcgis/rest/services/Parcels_wCAMA_Valid_Sales_2024_Reval/FeatureServer/24
-- City of Providence ArcGIS Online – building types, January 2023 (Parcels_with_NBHD_Codes): https://services6.arcgis.com/wv9mHoqblhTsnqdG/arcgis/rest/services/Parcels_with_NBHD_Codes/FeatureServer/0
+- City of Providence ArcGIS Online – parcels and building types, January 2023 (Parcels_with_NBHD_Codes): https://services6.arcgis.com/wv9mHoqblhTsnqdG/arcgis/rest/services/Parcels_with_NBHD_Codes/FeatureServer/0
 - City of Providence Open Data – 2023 Property Tax Roll: https://data.providenceri.gov/resource/fd8d-n74v.json
 - City of Providence Open Data – 2024 Property Tax Roll: https://data.providenceri.gov/resource/xvti-7dtw.json
 - City of Providence Open Data – 2025 Property Tax Roll: https://data.providenceri.gov/resource/6ub4-iebe.json
 - City of Providence Open Data – 2026 Property Tax Roll: https://data.providenceri.gov/resource/p9dd-mw2m.json
-- OpenStreetMap contributors (ODbL), via the citywide snapshot: https://www.openstreetmap.org/copyright
+- City of Providence ArcGIS Online – neighborhoods, via the citywide snapshot: https://services6.arcgis.com/wv9mHoqblhTsnqdG/arcgis/rest/services/Providence_Neighborhoods_(Polygon_Layer)/FeatureServer/0

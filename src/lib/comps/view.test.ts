@@ -8,6 +8,7 @@ const sale = (id: string, over: Partial<CompSale> = {}): CompSale => ({
   pin: '1',
   address: `${id} Example St`,
   group: 'retail',
+  typedBy: { from: 'city-2023-file', year: 2023, building: '17 - Store' },
   origin: 'parcel-layer',
   useCode: '06',
   saleDate: '2026-01-01',
@@ -43,6 +44,11 @@ describe('comps for a property', () => {
   it('stop at the analysis date, in the list and the medians', () => {
     const [own] = compSections([sale('a', { saleDate: '2026-10-05' }), sale('b', { saleDate: '2026-10-04' })], retail, '2026-10-04')
     expect([own.rows.length, own.stats.listed]).toEqual([1, 1])
+  })
+
+  it('give the source and year of the type', () => {
+    const [own] = compSections([sale('a')], retail, '2026-10-04')
+    expect(own.rows[0].typeNote).toBe('Store (city’s 2023 parcel file)')
   })
 
   it('say where each record comes from and whether it counts', () => {

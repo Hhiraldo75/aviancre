@@ -51,6 +51,7 @@ function Row({ row }: { row: CompRow }) {
             </Chip>
             <span className="text-slate-500">{row.source}</span>
           </div>
+          <div className="mt-1 text-slate-500">Type: {row.typeNote}</div>
         </td>
       </tr>
     </>
@@ -145,8 +146,8 @@ export default function SaleCompsCard({ property: p }: { property: Property }) {
       {untyped && (
         <Card title={`Sale comps · ${untyped.label}`} aside={badge}>
           <p className="mb-3 text-[10px] leading-snug text-slate-400">
-            The city’s records don’t say whether these are office or retail, or give another use such as a garage or hotel, so they are not in the {p.assetType} list or medians
-            above.
+            The city’s records don’t settle a type for these, give another use such as a garage or hotel, or show a different use or size than in 2023. They are not in
+            the {p.assetType} list or medians above.
           </p>
           <Section key={p.id} section={untyped} />
           {credit}
