@@ -37,16 +37,24 @@ The assessor published validity codes for 2024 only. Where a sale has one, it ov
 
 Price per SF of gross building area, using the city's current building size (its 2024 size for sales added from that list, or on it and since changed): not rentable SF. The number of sales is in parentheses, with "few" under 10. With fewer than 5 sales there is no median. "Combined" is city-verified, passed our checks and approved.
 
-| Type | Listed | City-verified $/gross SF | Combined $/gross SF | Left out: not on the 2024 list | Left out: size changed |
-|---|---:|---:|---:|---:|---:|
-| Multifamily | 58 | $147 (16) | $137 (53) | 4 | 1 |
-| Mixed use | 59 | $141 (12) | $156 (54) | 0 | 5 |
-| Industrial | 14 | $39 (6, few) | $47 (13) | 0 | 1 |
-| Retail | 49 | $223 (12) | $192 (46) | 3 | 0 |
-| Office | 24 | $104 (11) | $127 (21) | 3 | 0 |
-| Commercial, type not recorded | 72 | $110 (7, few) | $144 (62) | 4 | 6 |
+| Type | Listed | City-verified $/gross SF | Combined $/gross SF | Left out: not on the 2024 list | Left out: city records conflict | Left out: size changed |
+|---|---:|---:|---:|---:|---:|---:|
+| Multifamily | 58 | $147 (16) | $137 (53) | 4 | 0 | 1 |
+| Mixed use | 59 | $141 (12) | $156 (54) | 0 | 0 | 5 |
+| Industrial | 14 | $39 (6, few) | $47 (13) | 0 | 0 | 1 |
+| Retail | 49 | $223 (12) | $192 (46) | 3 | 0 | 0 |
+| Office | 24 | $104 (11) | $127 (21) | 3 | 0 | 0 |
+| Commercial, type not recorded | 72 | $127 (6, few) | $146 (61) | 4 | 1 | 6 |
 
-Multifamily per unit: $151,250/unit (16) city-verified, $150,100/unit (54) combined. A changed building size doesn't affect these.
+Multifamily per unit: $151,250/unit (16) city-verified, $150,000/unit (53) combined. A building whose size changed counts here only if its unit count matches the January 2023 file. Left out: 531 Smith St (1 → 9 units).
+
+## City records conflict
+
+Listed and marked "City records conflict", but in no median: the city's own records contradict each other, so the size and the type can't be trusted. Recorded in `src/data/compReviews.ts`.
+
+| Address | Sale date | Listed under | Price | Conflict |
+|---|---|---|---:|---|
+| 5 Memorial Blvd | 2024-04-02 | Commercial, type not recorded | $28,623,441 | The 2024 list types it as a parking garage, but with the 259,908 SF and 219 units the 2023 file has for a hotel. The city now shows 127,232 SF |
 
 ## Building size changed since 2023
 
@@ -70,7 +78,7 @@ Price per SF is unreliable when the size changed around the sale. Where the city
 | 1037 Chalkstone Ave | 2024-05-02 | Commercial, type not recorded | 11,796 | 1,217 | 1,217 | No, also not on the 2024 list |
 | 346 Branch Ave | 2024-04-12 | Mixed use | 4,111 | 4,772 | 4,772 (2024 list) | Yes |
 | 80 Dupont Dr | 2024-04-05 | Commercial, type not recorded | No building | 91,947 | 90,270 (2024 list) | Yes |
-| 5 Memorial Blvd | 2024-04-02 | Commercial, type not recorded | 259,908 | 127,232 | 259,908 (2024 list) | Yes |
+| 5 Memorial Blvd | 2024-04-02 | Commercial, type not recorded | 259,908 | 127,232 | 259,908 (2024 list) | No, city records conflict |
 | 298 Broadway St | 2024-03-18 | Mixed use | 5,832 | 7,044 | 5,832 (2024 list) | Yes |
 | 296 Benefit | 2024-02-16 | Multifamily | 8,653 | 10,224 | 8,653 (2024 list) | Yes |
 | 18 Spruce St | 2024-01-29 | Multifamily | 21,594 | 25,114 | 21,594 (2024 list) | Yes |

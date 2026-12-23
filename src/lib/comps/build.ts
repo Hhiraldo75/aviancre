@@ -1,9 +1,9 @@
 import type { ISODate } from '../../types'
 import { classifySale, CITY_LIST_YEAR, decisionFor, keepHistory, NOMINAL_PRICE, ourRules, saleRatio, type CityCode, type ExcludeReason, type SaleSignals } from './rules'
-import { COMP_GROUPS, countsInMedian, groupStats } from './stats'
+import { COMP_GROUPS, groupStats } from './stats'
 import { buildingGroup } from './typing'
 import type { CompsCoverage, TypingOutcome } from './report'
-import type { CompReview, CompSale, PriceTwin, ReviewSale } from './types'
+import type { CompReview, CompSale, PriceTwin, RecordConflict, ReviewSale } from './types'
 
 /** One commercial sale, with what the refresh found out about it. No names. */
 export interface Candidate {
@@ -36,6 +36,7 @@ const priceKey = (s: { saleDate: string; price: number }) => `${s.saleDate}@${s.
 export function buildComps(input: {
   candidates: Candidate[]
   decisions: CompReview[]
+  conflicts: RecordConflict[]
   /** The committed snapshot. */
   previous: { sales: CompSale[]; review: ReviewSale[] }
   /** Latest transfer of every parcel in the layer, by parcel id. */
@@ -84,7 +85,7 @@ export function buildComps(input: {
   const earlierReview = gone(input.previous.review).filter((s) => decisionFor(s, decisions)?.decision !== 'reject')
 
   const byDate = (a: { saleDate: string; id: string }, b: { saleDate: string; id: string }) => b.saleDate.localeCompare(a.saleDate) || a.id.localeCompare(b.id)
-  const sales = [...kept, ...earlierSales].sort(byDate)
+  const sales = [...kept, ...earlierSales].map((s) => defined({ ...s, conflict: decisionFor(s, input.conflicts)?.reason })).sort(byDate)
   const review = [...waiting, ...earlierReview].sort(byDate)
 
   const fromLayer = results.filter((r) => r.sale.origin === 'parcel-layer')
@@ -145,7 +146,7 @@ export function buildComps(input: {
     size: {
       changed: [...sales, ...review].flatMap((s) =>
         s.sizeChange
-          ? [defined({ address: s.address, unit: s.unit, saleDate: s.saleDate, group: s.group, grossSF: s.grossSF, sizeChange: s.sizeChange, onHold: 'reason' in s ? true : undefined, notOnList: 'check' in s && !countsInMedian(s) ? true : undefined })]
+          ? [defined({ address: s.address, unit: s.unit, saleDate: s.saleDate, group: s.group, grossSF: s.grossSF, sizeChange: s.sizeChange, onHold: 'reason' in s ? true : undefined, conflict: s.conflict ? true : undefined, notOnList: 'check' in s && s.check === 'not-on-2024-list' ? true : undefined })]
           : [],
       ),
       notOn2023File: results.filter((r) => r.outcome.status === 'kept' && !r.on2023File).length,

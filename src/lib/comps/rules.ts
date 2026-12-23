@@ -81,7 +81,7 @@ export function ourRules(s: SaleFacts, x: SaleSignals): Exclude<SaleOutcome, { s
 }
 
 /** The decision on a sale: by id, or by parcel and price when the city has since corrected its date. */
-export const decisionFor = (sale: { id: string; parcelId: string; price: number }, decisions: CompReview[]): CompReview | undefined =>
+export const decisionFor = <T extends Pick<CompReview, 'id' | 'price'>>(sale: { id: string; parcelId: string; price: number }, decisions: T[]): T | undefined =>
   decisions.find((d) => d.id === sale.id) ?? decisions.find((d) => d.id.startsWith(`${sale.parcelId}@`) && d.price === sale.price)
 
 /** What a sale was checked against. */

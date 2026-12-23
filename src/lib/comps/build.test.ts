@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { buildComps, type Candidate, type RecordedPrice } from './build'
 import { NO_SIGNALS } from './rules'
-import type { CompReview, CompSale, ReviewSale } from './types'
+import type { CompReview, CompSale, RecordConflict, ReviewSale } from './types'
 
 const candidate = (parcelId: string, saleDate: string, over: Partial<Candidate['sale']> = {}, rest: Partial<Candidate> = {}): Candidate => ({
   sale: { id: `${parcelId}@${saleDate}`, parcelId, pin: '1', address: `${parcelId} Example St`, group: 'retail', typedBy: { from: 'city-2023-file', year: 2023, building: '17 - Store' }, origin: 'parcel-layer', useCode: '06', saleDate, price: 1_000_000, grossSF: 5_000, assessed: 800_000, retrievedAt: '2026-12-22', ...over },
@@ -9,10 +9,11 @@ const candidate = (parcelId: string, saleDate: string, over: Partial<Candidate['
   ...rest,
 })
 type Snapshot = { sales: CompSale[]; review: ReviewSale[] }
-const build = (candidates: Candidate[], { previous = { sales: [], review: [] }, others = [], decisions = [] }: { previous?: Snapshot; others?: RecordedPrice[]; decisions?: CompReview[] } = {}) =>
+const build = (candidates: Candidate[], { previous = { sales: [], review: [] }, others = [], decisions = [], conflicts = [] }: { previous?: Snapshot; others?: RecordedPrice[]; decisions?: CompReview[]; conflicts?: RecordConflict[] } = {}) =>
   buildComps({
     candidates,
     decisions,
+    conflicts,
     previous,
     latest: new Map(candidates.filter((c) => c.sale.origin === 'parcel-layer').map((c) => [c.sale.parcelId, c.sale] as const)),
     prices: [...candidates.map((c) => c.sale), ...others],
@@ -49,6 +50,15 @@ describe('buildComps', () => {
     const { sales, coverage } = build([candidate('a', '2026-06-01', { price: 1_500_000 }), candidate('b', '2025-02-01', { price: 0 })], { previous })
     expect(sales.map((s) => s.id)).toEqual(['a@2026-06-01', 'a@2025-01-01'])
     expect(coverage.keptFromEarlier).toBe(1)
+  })
+
+  it('marks a sale whose records conflict, and still does once the parcel sells again', () => {
+    const conflicts = [{ id: 'a@2025-01-01', address: 'x', price: 1_000_000, decidedAt: '2026-12-22', reason: 'Test' }]
+    const first = build([candidate('a', '2025-01-01'), candidate('b', '2025-02-01')], { conflicts })
+    expect(first.sales.map((s) => [s.id, s.conflict])).toEqual([['b@2025-02-01', undefined], ['a@2025-01-01', 'Test']])
+    expect(first.coverage.groups.retail).toMatchObject({ listed: 2, conflicts: 1 })
+    const later = build([candidate('a', '2026-06-01', { price: 1_500_000 })], { previous: first, conflicts })
+    expect(later.sales.map((s) => [s.id, s.conflict])).toEqual([['a@2026-06-01', undefined], ['b@2025-02-01', undefined], ['a@2025-01-01', 'Test']])
   })
 
   it('sends both sides of a shared price and date to review, naming the other parcel and its deed', () => {

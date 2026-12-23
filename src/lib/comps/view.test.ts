@@ -52,9 +52,18 @@ describe('comps for a property', () => {
   })
 
   it('mark a building whose size changed, unless the 2024 list gives its size at the sale', () => {
-    expect(sizeNote({})).toBeUndefined()
-    expect(sizeNote({ sizeChange: { in2023: 2_378, now: 8_192, used: 'now' } })).toEqual({ text: 'Building size changed since 2023 · not in $/SF medians', inMedians: false })
-    expect(sizeNote({ sizeChange: { in2023: 3_996, now: 4_396, used: 'list' } })).toEqual({ text: 'SF at the sale, from the city’s 2024 list; now 4,396 SF', inMedians: true })
+    const retail = { group: 'retail' } as const
+    expect(sizeNote(retail)).toBeUndefined()
+    expect(sizeNote({ ...retail, sizeChange: { in2023: 2_378, now: 8_192, used: 'now' } })).toEqual({ text: 'Building size changed since 2023 · not in $/SF medians', inMedians: false })
+    expect(sizeNote({ ...retail, sizeChange: { in2023: 3_996, now: 4_396, used: 'list' } })).toEqual({ text: 'SF at the sale, from the city’s 2024 list; now 4,396 SF', inMedians: true })
+    expect(sizeNote({ ...retail, conflict: 'Test', sizeChange: { in2023: 3_996, now: 4_396, used: 'list' } })).toBeUndefined()
+  })
+
+  it('say when changed apartments are out of the per-unit medians too', () => {
+    const text = (units2023: number, used: 'list' | 'now') => sizeNote({ group: 'multifamily', units: 9, sizeChange: { in2023: 2_378, now: 8_192, used, units2023 } })?.text
+    expect(text(1, 'now')).toBe('Building size changed since 2023 · not in medians')
+    expect(text(9, 'now')).toBe('Building size changed since 2023 · not in $/SF medians')
+    expect(text(1, 'list')).toBe('SF at the sale, from the city’s 2024 list; now 8,192 SF. Unit count changed: not in per-unit medians')
   })
 
   it('say where each record comes from and whether it counts', () => {

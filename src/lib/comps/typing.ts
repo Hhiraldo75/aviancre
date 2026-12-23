@@ -97,6 +97,7 @@ export interface Filed2023 {
   type?: string
   useCode?: string
   grossSF: SF
+  units?: number
 }
 
 /** The comps group of a use code; undefined for property we don't compare (vacant land, utilities, houses). */

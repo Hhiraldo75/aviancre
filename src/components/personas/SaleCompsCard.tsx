@@ -39,7 +39,7 @@ function Row({ row }: { row: CompRow }) {
         </td>
         <td className="pt-1.5 pr-2 text-right tabular-nums">{fmt.money(sale.price)}</td>
         <td className="pt-1.5 text-right tabular-nums">
-          <span className={row.sizeNote?.inMedians === false ? 'text-slate-500' : undefined}>{fmt.usd(row.perSF)}</span>
+          <span className={sale.conflict || row.sizeNote?.inMedians === false ? 'text-slate-500' : undefined}>{fmt.usd(row.perSF)}</span>
         </td>
         <td className="pt-1.5 pl-2 text-right text-slate-500">—</td>
       </tr>
@@ -49,10 +49,16 @@ function Row({ row }: { row: CompRow }) {
           <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
             <Chip tone={CHIP_TONE[sale.check]} title={CHECK_NOTES[sale.check]}>
               {row.label}
-              {row.inMedians ? '' : ' · not in medians'}
+              {row.inMedians || sale.conflict ? '' : ' · not in medians'}
             </Chip>
             <span className="text-slate-500">{row.source}</span>
           </div>
+          {sale.conflict && (
+            <div className="mt-1">
+              <Chip tone="amber">City records conflict · not in medians</Chip>
+              <div className="mt-1 text-slate-500">{sale.conflict}</div>
+            </div>
+          )}
           {row.sizeNote && (
             <div className="mt-1">{row.sizeNote.inMedians ? <span className="text-slate-500">{row.sizeNote.text}</span> : <Chip tone="amber">{row.sizeNote.text}</Chip>}</div>
           )}
@@ -144,7 +150,8 @@ export default function SaleCompsCard({ property: p }: { property: Property }) {
         <Note>
           Sales from Jan 1, 2023 to {fmt.date(asOf < meta.retrievedAt ? asOf : meta.retrievedAt)}. “City-verified” sales are 2024 only, the one year the assessor
           published validity codes. “Combined” adds sales that passed our checks or were approved after review. Price per SF uses the city’s gross building area,
-          not rentable SF; sales whose building size changed since 2023 are listed but left out of the $/SF medians. {NO_CAP_RATES}
+          not rentable SF; sales whose building size changed since 2023 are listed but left out of the $/SF medians
+          {p.assetType === 'multifamily' ? ', and of the per-unit medians if the unit count changed too' : ''}. {NO_CAP_RATES}
         </Note>
         {credit}
       </Card>

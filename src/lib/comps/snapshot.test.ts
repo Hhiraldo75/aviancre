@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { isEntity } from './owners'
-import { COMP_REVIEWS } from '../../data/compReviews'
+import { COMP_REVIEWS, RECORD_CONFLICTS } from '../../data/compReviews'
 import { compsReport } from './report'
 import { COMPS_SINCE, decisionFor, NOMINAL_PRICE, RATIO_RANGE } from './rules'
 import { COMP_GROUPS, groupStats } from './stats'
@@ -16,7 +16,7 @@ const sum = (r: Partial<Record<string, number>>) => Object.values(r).reduce<numb
 /** Every field a saved sale may have. A new one is a decision: never an owner, buyer or seller. */
 const FIELDS = [
   'id', 'parcelId', 'pin', 'address', 'unit', 'group', 'useCode', 'saleDate', 'price', 'grossSF', 'units', 'yearBuilt', 'assessed', 'ratio', 'book', 'page',
-  'typedBy', 'sizeChange', 'origin', 'check', 'reason', 'ratio2026', 'twins', 'held', 'neighborhood', 'point', 'retrievedAt',
+  'typedBy', 'sizeChange', 'conflict', 'origin', 'check', 'reason', 'ratio2026', 'twins', 'held', 'neighborhood', 'point', 'retrievedAt',
 ]
 
 describe('committed comps snapshot', () => {
@@ -74,6 +74,10 @@ describe('committed comps snapshot', () => {
       const [kept, waiting] = [sales, review].map((list) => list.some((s) => decisionFor(s, [d])))
       expect([d.address, kept, waiting]).toEqual([d.address, d.decision === 'approve', d.decision === 'hold'])
     }
+  })
+
+  it('lists every sale whose records conflict, and marks no other', () => {
+    expect(sales.filter((s) => s.conflict).map((s) => [s.id, s.conflict])).toEqual(RECORD_CONFLICTS.map((c) => [c.id, c.reason]))
   })
 
   it('uses the 2024 labels only for 2024', () => {

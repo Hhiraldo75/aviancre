@@ -57,8 +57,11 @@ export interface CompSale {
    * Set when the building's size has changed 10% or more since January 2023. With
    * the 2024 list's size for this sale (`used: 'list'`), that is `grossSF`.
    * Otherwise the size at the sale is unknown: shown, but in no price-per-SF median.
+   * It counts per unit only when `units2023` matches `units`.
    */
-  sizeChange?: { in2023: SF; now: SF; used: 'list' | 'now' }
+  sizeChange?: { in2023: SF; now: SF; used: 'list' | 'now'; units2023?: number }
+  /** What the city's records disagree on (`RECORD_CONFLICTS`): shown, but in no median. */
+  conflict?: string
   units?: number
   yearBuilt?: number
   /** The city's current assessed value; left out when the layer has none. */
@@ -118,6 +121,9 @@ export interface CompReview {
   reason: string
 }
 
+/** A sale to keep listed but out of every median, because the city's records contradict each other. */
+export type RecordConflict = Omit<CompReview, 'decision'>
+
 export interface MedianStat {
   count: number
   /** Null with fewer than `MIN_FOR_MEDIAN` sales. */
@@ -128,6 +134,8 @@ export interface GroupStats {
   /** Every sale listed in the group, including those left out of the medians. */
   listed: number
   notOn2024List: number
+  /** Left out because the city's records contradict each other. */
+  conflicts: number
   /** Left out of the price-per-SF medians only because the building's size changed. */
   sizeChanged: number
   /** Price per gross building SF. */
@@ -135,6 +143,6 @@ export interface GroupStats {
   /** City-verified, passed our checks and approved. */
   combined: MedianStat
   /** Price per unit, apartments only. */
-  perUnit?: { cityVerified: MedianStat; combined: MedianStat }
+  perUnit?: { cityVerified: MedianStat; combined: MedianStat; sizeChanged: number }
 }
 

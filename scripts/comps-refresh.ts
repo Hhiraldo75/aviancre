@@ -17,7 +17,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import type { MultiPolygon, Polygon } from 'geojson'
-import { COMP_REVIEWS } from '../src/data/compReviews'
+import { COMP_REVIEWS, RECORD_CONFLICTS } from '../src/data/compReviews'
 import type { CitywideSnapshot } from '../src/lib/citywide/types'
 import { buildComps, type Candidate, type RecordedPrice } from '../src/lib/comps/build'
 import { isLender, namesIn, ownerKey, priorOwner, sharesSurname, type PriorOwner } from '../src/lib/comps/owners'
@@ -146,18 +146,18 @@ async function assessed2026(parcelIds: string[]): Promise<Map<string, number>> {
  * kept only for that one. Owner columns are never requested.
  */
 async function filed2023(parcelIds: string[]): Promise<Map<string, Filed2023>> {
-  const [ID, USE_CODE, UNIT, GROSS_SF] = ['CAMAExtr_2', 'CAMAExtr_1', 'CAMAExtr_7', 'CAMAExt_40']
+  const [ID, USE_CODE, UNIT, GROSS_SF, UNITS] = ['CAMAExtr_2', 'CAMAExtr_1', 'CAMAExtr_7', 'CAMAExt_40', 'CAMAExt_37']
   const pages = await inParallel(chunks([...new Set(parcelIds)], 60), (ids) =>
     getJSON<{ features: { attributes: Row }[]; exceededTransferLimit?: boolean }>(
       `${FILE_2023}/query`,
-      new URLSearchParams({ where: `${ID} IN (${ids.map((p) => `'${p}'`).join(',')})`, outFields: [ID, USE_CODE, UNIT, GROSS_SF, 'Unit', 'Building_T'].join(','), returnGeometry: 'false', f: 'json' }),
+      new URLSearchParams({ where: `${ID} IN (${ids.map((p) => `'${p}'`).join(',')})`, outFields: [ID, USE_CODE, UNIT, GROSS_SF, UNITS, 'Unit', 'Building_T'].join(','), returnGeometry: 'false', f: 'json' }),
     ),
   )
   if (pages.some((p) => p.exceededTransferLimit)) throw new Error('The 2023 parcel file returned only part of the parcels')
   return new Map(
     pages.flatMap((p) => p.features).map(({ attributes: r }) => {
       const type = text(r.Unit) === text(r[UNIT]) ? text(r.Building_T) : ''
-      return [text(r[ID]), { ...(type ? { type } : {}), useCode: text(r[USE_CODE]) || undefined, grossSF: num(r[GROSS_SF]) }]
+      return [text(r[ID]), { ...(type ? { type } : {}), useCode: text(r[USE_CODE]) || undefined, grossSF: num(r[GROSS_SF]), units: num(r[UNITS]) || undefined }]
     }),
   )
 }
@@ -234,9 +234,10 @@ const listedType = (id: string) => {
 
 const listedSF = new Map(validRows.map((r) => [listId(r), Math.round(num(r.GrBldgArea))]))
 /** Set when the size has changed since 2023: the 2024 list's own size for the sale is used when it has one. */
-const sizeChange = (parcelId: string, now: number, onList: number | undefined): Candidate['sale']['sizeChange'] => {
+const sizeChange = (parcelId: string, now: number, onList: number | undefined, units: number | undefined): Candidate['sale']['sizeChange'] => {
   const filed = onFile.get(parcelId)
-  return filed && sizeChanged(filed.grossSF, now) ? { in2023: Math.round(filed.grossSF), now, used: onList ? 'list' : 'now' } : undefined
+  if (!filed || !sizeChanged(filed.grossSF, now)) return undefined
+  return { in2023: Math.round(filed.grossSF), now, used: onList ? 'list' : 'now', ...(units && filed.units ? { units2023: filed.units } : {}) }
 }
 
 const addressOf = (r: Row) => text(r.ParcAddress) || `Parcel ${text(r.PROPID)}`
@@ -254,13 +255,14 @@ const candidates = transfers.map((r): Candidate => {
   const useCode = text(r.MuniUseCode)
   const id = `${parcelId}@${saleDate}`
   const sfNow = Math.round(num(r.GrBldgArea))
-  const resized = sizeChange(parcelId, sfNow, listedSF.get(id))
   const { group, typedBy } = typeSale({ useCode, useCodeYear: num(r.TaxRollYear) || layerYear, grossSF: sfNow, listed: listedType(id), filed: onFile.get(parcelId) })!
+  const units = unitsOf(group, r)
+  const resized = sizeChange(parcelId, sfNow, listedSF.get(id), units)
   const isPriced = num(r.SalePrice) >= NOMINAL_PRICE
   const point = lot?.point ?? (shape && interiorPoint(shape))
   const optional = {
     unit: text(r.UnitNum) || undefined,
-    units: unitsOf(group, r),
+    units,
     yearBuilt: builtIn(r),
     assessed: num(r.AssessedValueTotal) > 0 ? num(r.AssessedValueTotal) : undefined,
     book: text(r.LastBook) || undefined,
@@ -336,7 +338,7 @@ for (const r of validRows) {
       price: num(r.Sale_Price),
       grossSF,
       ...defined({
-        sizeChange: sizeChange(text(r.PROPID), Math.round(num(now?.GrBldgArea)), grossSF),
+        sizeChange: sizeChange(text(r.PROPID), Math.round(num(now?.GrBldgArea)), grossSF, unitsOf(typed.group, r)),
         unit: text(r.UnitNum) || undefined,
         units: unitsOf(typed.group, r),
         yearBuilt: builtIn(r),
@@ -367,7 +369,7 @@ const prices: RecordedPrice[] = [
   })),
 ]
 const previous = existsSync(OUT) ? (JSON.parse(readFileSync(OUT, 'utf8')) as CompsSnapshot) : { sales: [], review: [] }
-const { sales, review, coverage } = buildComps({ candidates: [...candidates, ...fromList.values()], decisions: COMP_REVIEWS, previous, latest, prices })
+const { sales, review, coverage } = buildComps({ candidates: [...candidates, ...fromList.values()], decisions: COMP_REVIEWS, conflicts: RECORD_CONFLICTS, previous, latest, prices })
 
 const edited = layerInfo.editingInfo?.dataLastEditDate
 const snapshot: CompsSnapshot = {

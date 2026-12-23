@@ -2,7 +2,7 @@ import type { AssetType, ISODate, SubmarketId } from '../../types'
 import { submarketFor } from '../citywide/submarket'
 import { fmt } from '../format'
 import { CHECK_LABELS } from './report'
-import { COMP_GROUPS, countsInMedian, groupStats, MIN_FOR_MEDIAN, pricePerSF, restsOnFew } from './stats'
+import { COMP_GROUPS, countsInMedian, groupStats, MIN_FOR_MEDIAN, pricePerSF, restsOnFew, unitsKnown } from './stats'
 import { typeNote } from './typing'
 import type { CompCheck, CompGroup, CompSale, GroupStats, MedianStat } from './types'
 
@@ -41,11 +41,13 @@ export const CHECK_NOTES: Record<CompCheck, string> = {
 
 export const NO_CAP_RATES = 'Public sale records don’t include income, so there is no cap rate to show.'
 
-/** Which size the price per SF uses when the building's has changed since 2023. */
-export function sizeNote({ sizeChange: c }: Pick<CompSale, 'sizeChange'>): CompRow['sizeNote'] {
-  if (!c) return undefined
-  if (c.used === 'list') return { text: `SF at the sale, from the city’s 2024 list; now ${fmt.sf(c.now)}`, inMedians: true }
-  return { text: 'Building size changed since 2023 · not in $/SF medians', inMedians: false }
+/** Which size the price per SF uses when the building's has changed since 2023, and which medians leave it out. */
+export function sizeNote(sale: Pick<CompSale, 'group' | 'units' | 'sizeChange' | 'conflict'>): CompRow['sizeNote'] {
+  const c = sale.sizeChange
+  if (!c || sale.conflict) return undefined
+  const outPerUnit = sale.group === 'multifamily' && !!sale.units && !unitsKnown(sale)
+  if (c.used === 'list') return { text: `SF at the sale, from the city’s 2024 list; now ${fmt.sf(c.now)}${outPerUnit ? '. Unit count changed: not in per-unit medians' : ''}`, inMedians: true }
+  return { text: `Building size changed since 2023 · not in ${outPerUnit ? '' : '$/SF '}medians`, inMedians: false }
 }
 
 function section(group: CompGroup, sales: CompSale[], submarket: SubmarketId | undefined): CompSection {

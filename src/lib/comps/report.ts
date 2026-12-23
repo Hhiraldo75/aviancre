@@ -1,7 +1,7 @@
 import { fmt } from '../format'
 import { decodeLandUse } from '../landUse'
 import { CITY_LIST_YEAR, COMPS_SINCE, NOMINAL_PRICE, RATIO_RANGE, type ExcludeReason } from './rules'
-import { COMP_GROUPS, FEW_SALES, MIN_FOR_MEDIAN, pricePerSF, restsOnFew } from './stats'
+import { COMP_GROUPS, countsInMedian, FEW_SALES, MIN_FOR_MEDIAN, pricePerSF, restsOnFew, unitsKnown } from './stats'
 import { buildingName, MATERIAL_SF_CHANGE } from './typing'
 import type { CompCheck, CompGroup, CompReview, CompSale, CompsSnapshot, GroupStats, MedianStat, PriceTwin, ReviewReason, ReviewSale } from './types'
 
@@ -40,7 +40,7 @@ export interface CompsCoverage {
   }
   size: {
     /** Building size 10% or more off its January 2023 figure. */
-    changed: (Pick<CompSale, 'address' | 'unit' | 'saleDate' | 'group' | 'grossSF'> & { sizeChange: NonNullable<CompSale['sizeChange']>; onHold?: boolean; notOnList?: boolean })[]
+    changed: (Pick<CompSale, 'address' | 'unit' | 'saleDate' | 'group' | 'grossSF'> & { sizeChange: NonNullable<CompSale['sizeChange']>; onHold?: boolean; conflict?: boolean; notOnList?: boolean })[]
     /** Comps with no 2023 record to compare with. */
     notOn2023File: number
   }
@@ -123,6 +123,8 @@ export function compsReport({ meta, sales, review }: CompsSnapshot): string {
   const listSizes = resized.filter((s) => s.sizeChange.used === 'list')
   const leftOut = resized.filter((s) => s.sizeChange.used === 'now')
   const alreadyOut = leftOut.filter((s) => s.notOnList).length
+  const conflicts = sales.filter((s) => s.conflict)
+  const unitsChanged = sales.filter((s) => s.group === 'multifamily' && s.units && countsInMedian(s) && !unitsKnown(s))
   return [
     '# Sale comps: coverage',
     '',
@@ -157,15 +159,27 @@ export function compsReport({ meta, sales, review }: CompsSnapshot): string {
     '',
     `Price per SF of gross building area, using the city's current building size (its ${CITY_LIST_YEAR} size for sales added from that list, or on it and since changed): not rentable SF. The number of sales is in parentheses, with "few" under ${FEW_SALES}. With fewer than ${MIN_FOR_MEDIAN} sales there is no median. "Combined" is city-verified, passed our checks and approved.`,
     '',
-    `| Type | Listed | City-verified $/gross SF | Combined $/gross SF | Left out: not on the ${CITY_LIST_YEAR} list | Left out: size changed |`,
-    '|---|---:|---:|---:|---:|---:|',
+    `| Type | Listed | City-verified $/gross SF | Combined $/gross SF | Left out: not on the ${CITY_LIST_YEAR} list | Left out: city records conflict | Left out: size changed |`,
+    '|---|---:|---:|---:|---:|---:|---:|',
     ...COMP_GROUPS.map(({ id, label }) => {
       const g = c.groups[id]
-      return `| ${label} | ${g.listed} | ${stat(g.cityVerified)} | ${stat(g.combined)} | ${g.notOn2024List} | ${g.sizeChanged} |`
+      return `| ${label} | ${g.listed} | ${stat(g.cityVerified)} | ${stat(g.combined)} | ${g.notOn2024List} | ${g.conflicts} | ${g.sizeChanged} |`
     }),
     '',
-    `Multifamily per unit: ${stat(mf.cityVerified, '/unit')} city-verified, ${stat(mf.combined, '/unit')} combined. A changed building size doesn't affect these.`,
+    `Multifamily per unit: ${stat(mf.cityVerified, '/unit')} city-verified, ${stat(mf.combined, '/unit')} combined. A building whose size changed counts here only if its unit count matches the January 2023 file${unitsChanged.length ? `. Left out: ${unitsChanged.map((s) => `${at(s)} (${s.sizeChange?.units2023 ?? 'no'} → ${s.units} units)`).join(', ')}` : ''}.`,
     '',
+    ...(conflicts.length
+      ? [
+          '## City records conflict',
+          '',
+          'Listed and marked "City records conflict", but in no median: the city\'s own records contradict each other, so the size and the type can\'t be trusted. Recorded in `src/data/compReviews.ts`.',
+          '',
+          '| Address | Sale date | Listed under | Price | Conflict |',
+          '|---|---|---|---:|---|',
+          ...conflicts.map((s) => `| ${at(s)} | ${s.saleDate} | ${groupLabel(s.group)} | ${fmt.usd(s.price)} | ${s.conflict} |`),
+          '',
+        ]
+      : []),
     '## Building size changed since 2023',
     '',
     `Price per SF is unreliable when the size changed around the sale. Where the city's current size is ${fmt.pct(MATERIAL_SF_CHANGE, 0)} or more off its January 2023 size, the ${CITY_LIST_YEAR} list's size is used if the list has that very sale (${listSizes.length} comps). Otherwise the sale is listed, marked "Building size changed since 2023", and left out of the price-per-SF medians (${leftOut.length} comps${alreadyOut ? `, ${alreadyOut} of them already out because the ${CITY_LIST_YEAR} list leaves it out` : ''}). ${c.size.notOn2023File} comps are not in the 2023 file, so they can't be compared; they stay in.`,
@@ -174,7 +188,7 @@ export function compsReport({ meta, sales, review }: CompsSnapshot): string {
     '|---|---|---|---:|---:|---:|---|',
     ...c.size.changed.map(
       (s) =>
-        `| ${at(s)} | ${s.saleDate} | ${groupLabel(s.group)} | ${s.sizeChange.in2023 ? fmt.int(s.sizeChange.in2023) : 'No building'} | ${fmt.int(s.sizeChange.now)} | ${fmt.int(s.grossSF)}${s.sizeChange.used === 'list' ? ` (${CITY_LIST_YEAR} list)` : ''} | ${s.onHold ? 'No, on hold' : s.notOnList ? `No, also not on the ${CITY_LIST_YEAR} list` : s.sizeChange.used === 'list' ? 'Yes' : 'No'} |`,
+        `| ${at(s)} | ${s.saleDate} | ${groupLabel(s.group)} | ${s.sizeChange.in2023 ? fmt.int(s.sizeChange.in2023) : 'No building'} | ${fmt.int(s.sizeChange.now)} | ${fmt.int(s.grossSF)}${s.sizeChange.used === 'list' ? ` (${CITY_LIST_YEAR} list)` : ''} | ${s.onHold ? 'No, on hold' : s.conflict ? 'No, city records conflict' : s.notOnList ? `No, also not on the ${CITY_LIST_YEAR} list` : s.sizeChange.used === 'list' ? 'Yes' : 'No'} |`,
     ),
     '',
     '## By year',

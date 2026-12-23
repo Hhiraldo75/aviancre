@@ -1,4 +1,4 @@
-import type { CompReview } from '../lib/comps/types'
+import type { CompReview, RecordConflict } from '../lib/comps/types'
 
 /**
  * The analyst's decisions on real sales, read by `npm run comps:refresh`. They
@@ -62,4 +62,15 @@ export const COMP_REVIEWS: CompReview[] = [
   { id: '123-0045-0000@2024-03-25', address: '80 Veazie St', price: 498_970, decision: 'hold', decidedAt: DAY, reason: `${DEED}: same price and date as 288 Manton Ave, which the city codes multi-parcel` },
   { id: '071-0033-0000@2024-06-12', address: '57 Russo St', price: 642_500, decision: 'hold', decidedAt: DAY, reason: `${DEED}: one price may cover 55 and 57 Russo St` },
   { id: '105-0321-0000@2024-10-21', address: '217 Plainfield St', price: 610_000, decision: 'hold', decidedAt: DAY, reason: `${DEED}: the same deed as 217-223 Plainfield St` },
+]
+
+/** Sales that stay listed, marked "City records conflict", and count in no median. Matched and kept like the decisions above. */
+export const RECORD_CONFLICTS: RecordConflict[] = [
+  {
+    id: '019-0137-0000@2024-04-02',
+    address: '5 Memorial Blvd',
+    price: 28_623_441,
+    decidedAt: DAY,
+    reason: 'The 2024 list types it as a parking garage, but with the 259,908 SF and 219 units the 2023 file has for a hotel. The city now shows 127,232 SF',
+  },
 ]
