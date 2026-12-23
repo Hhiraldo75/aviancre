@@ -146,7 +146,8 @@ const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10)
 /** The layer writes sale dates as "2026-07-16 00:00:00". */
 const saleDay = (v: Row[string]) => /^\d{4}-\d{2}-\d{2}/.exec(text(v))?.[0] ?? ''
 
-const retrievedAt = new Date().toISOString().slice(0, 10)
+/** The date in Providence, not UTC: an evening refresh there is already tomorrow in UTC. */
+const retrievedAt = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date())
 console.log('Sale comps: refreshing from the City of Providence')
 const [layerInfo, parcelRows, validRows] = await Promise.all([
   getJSON<{ editingInfo?: { dataLastEditDate?: number } }>(`${PARCELS}?f=json`),

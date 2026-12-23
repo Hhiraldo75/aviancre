@@ -1,6 +1,6 @@
 # Sale comps: coverage
 
-Sales data: City of Providence (Tax Assessor and GIS), via ArcGIS Online. Retrieved 2026-12-23 with `npm run comps:refresh`; the city last edited the parcel layer on 2026-12-14.
+Sales data: City of Providence (Tax Assessor and GIS), via ArcGIS Online. Retrieved 2026-12-22 with `npm run comps:refresh`; the city last edited the parcel layer on 2026-12-14.
 
 Recorded sales of commercial property since 2023-01-01. The city has not reviewed or endorsed this list. No owner, buyer or seller names are saved; the refresh reads owner names in memory for the checks below.
 
