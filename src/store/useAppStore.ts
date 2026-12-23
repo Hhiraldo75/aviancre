@@ -32,6 +32,7 @@ import {
 import { exactAddressMatch, type ParcelSuggestion } from '../lib/addressSearch'
 import { platLotToPin } from '../lib/citywide/join'
 import type { CitywideOutlines, CitywideSnapshot } from '../lib/citywide/types'
+import type { CompsSnapshot } from '../lib/comps/types'
 import {
   DEFAULT_CITYWIDE_SORT,
   EMPTY_CITYWIDE_FILTERS,
@@ -67,6 +68,7 @@ import { defaultsFor, SCENARIO_KEY_PREFIX, type AssumptionEdits } from '../lib/u
 import { shouldShowWelcome } from '../lib/welcome'
 import { fromPublic } from '../lib/sourced'
 import { loadCitywideOutlines, loadCitywideSnapshot } from '../services/citywideSnapshot'
+import { loadCompsSnapshot } from '../services/compsSnapshot'
 import { lookupParcelAt, parcelPointByPin, PVD_SOURCE, searchParcelAddresses } from '../services/providenceGis'
 import { isOnPin, lookupTaxRecord, lookupTaxRecordByPin } from '../services/providenceOpenData'
 
@@ -203,6 +205,9 @@ export interface PlacementRequest {
   facts: ParcelFacts
 }
 
+/** Real sale comps: fetched the first time the Analyst view opens. */
+export type SaleCompsState = { status: 'off' } | { status: 'loading' } | { status: 'error'; message: string } | { status: 'ready'; snapshot: CompsSnapshot }
+
 /** Filters and sort start from the URL, so a shared link opens the same view. */
 /** The citywide screening layer: nothing is fetched until it is first turned on. */
 export type CitywideState =
@@ -267,6 +272,7 @@ interface AppState {
   zoomRequest: number
   /** Where the map should fly next (an address search pick); `request` changes on each pick. */
   mapFocus: { lng: number; lat: number; request: number } | null
+  saleComps: SaleCompsState
   citywide: CitywideState
   /** The "Citywide estimates" map layer. */
   citywideVisible: boolean
@@ -352,6 +358,8 @@ interface AppState {
   completePlacement: (request: PlacementRequest, outline: BuildingOutline | null) => boolean
   /** Back to the approximate pin at the submarket's center. */
   resetDealLocation: (id: string) => boolean
+  /** Loads the sale comps unless they are loaded or loading; after a failure, tries again. */
+  loadSaleComps: () => void
   /** Shows or hides the citywide layer; the first time on (or after a failed load), loads the snapshot. */
   toggleCitywide: () => void
   /** Fetches the parcel outlines once; the map asks when zoomed in. */
@@ -497,6 +505,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
   sort: initialView.sort,
   zoomRequest: 0,
   mapFocus: null,
+  saleComps: { status: 'off' },
   citywide: { status: 'off' },
   citywideVisible: false,
   citywideListOpen: false,
@@ -815,6 +824,15 @@ export const useAppStore = create<AppState>()((set, get) => ({
     const properties = get().properties.map((x) => (x.id === id ? unplaced : x))
     set({ properties, dealRecord: null, ...reconcileCurrentEdits(get(), p, unplaced) })
     return saveImportedDeals(properties)
+  },
+  loadSaleComps: () => {
+    const { status } = get().saleComps
+    if (status === 'loading' || status === 'ready') return
+    set({ saleComps: { status: 'loading' } })
+    loadCompsSnapshot().then(
+      (snapshot) => set({ saleComps: { status: 'ready', snapshot } }),
+      (err: unknown) => set({ saleComps: { status: 'error', message: err instanceof Error ? err.message : String(err) } }),
+    )
   },
   toggleCitywide: () => {
     const { citywideVisible, citywide } = get()

@@ -1,5 +1,4 @@
-import type { AssetType, ISODate, Pct, SF, Sourced, USD } from './common'
-import type { SubmarketId } from './market'
+import type { Pct, Sourced, USD } from './common'
 
 /** Annual average daily traffic on a nearby road (RIDOT publishes these counts). */
 export interface TrafficCount {
@@ -24,23 +23,6 @@ export interface LocationContext {
   trafficCounts: TrafficCount[]
   demographics: DemographicRing[]
   walkScore?: Sourced<number>
-}
-
-/** A historical sale used as a comparable. */
-export interface SaleComp {
-  id: string
-  name: string
-  assetType: AssetType
-  submarket: SubmarketId
-  saleDate: ISODate
-  price: USD
-  /** Rentable SF for commercial; total SF for multifamily. */
-  sf: SF
-  /** Multifamily only. */
-  units?: number
-  capRate: Pct
-  buyerType?: 'private' | 'institutional' | 'REIT' | 'owner-user'
-  source: Sourced<string>
 }
 
 /** One reported period of metro market history. */

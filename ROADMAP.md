@@ -5,7 +5,8 @@
 - [x] MapLibre 3D map of Providence (OpenStreetMap buildings via OpenFreeMap)
 - [x] Landing page console is clean: the basemap's numeric filters (e.g. road shields on `ref_length`) no longer warn "Expected value to be of type number, but found null"
 - [x] Domain model: properties, leases, rent rolls, underwriting types, data-source labels
-- [x] Sample dataset: 11 Providence properties, 9 submarkets, sale comps
+- [x] Sample dataset: 11 Providence properties, 9 submarkets
+- [x] Real sale comps in the Analyst view, from the City of Providence's public records (`npm run comps:refresh`); coverage and limits in `docs/comps-coverage.md`
 - [x] Zoning limits from the Providence Zoning Ordinance (amended through July 22, 2026) for all 26 districts on the city map, each citing its section: max height everywhere, max coverage in residential districts; the ordinance sets no FAR, and the panels say so
 - [x] Map ↔ sidebar sync: occupancy-colored buildings, click to select, fly-to
 - [x] Persona dashboard: Analyst / Broker / Developer / Investment views

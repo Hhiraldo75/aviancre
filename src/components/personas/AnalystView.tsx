@@ -1,6 +1,5 @@
 import type { Property } from '../../types'
-import { SALE_COMPS } from '../../data/saleComps'
-import { METRO_TRENDS, SUBMARKETS, TREND_SOURCE } from '../../data/submarkets'
+import { METRO_TRENDS, TREND_SOURCE } from '../../data/submarkets'
 import { fmt } from '../../lib/format'
 import { benchmarkFor } from '../../lib/marketView'
 import { markToMarket } from '../../lib/metrics'
@@ -8,6 +7,7 @@ import { quickFinancials } from '../../lib/quickFinancials'
 import { usePropertyAsOf } from '../../store/useAppStore'
 import { Card, Note, Stat, StatGrid } from '../ui/Card'
 import SourceBadge from '../ui/SourceBadge'
+import SaleCompsCard from './SaleCompsCard'
 
 export default function AnalystView({ property: p }: { property: Property }) {
   const asOf = usePropertyAsOf(p)
@@ -17,12 +17,6 @@ export default function AnalystView({ property: p }: { property: Property }) {
   const isMF = p.assetType === 'multifamily'
   const rent = (n: number) => (isMF ? fmt.rentPerUnit(n) : fmt.rentPerSF(n))
 
-  const comps = SALE_COMPS.filter((c) => c.assetType === p.assetType).sort((a, b) => {
-    const sameA = a.submarket === p.location.submarket ? 0 : 1
-    const sameB = b.submarket === p.location.submarket ? 0 : 1
-    return sameA - sameB || b.saleDate.localeCompare(a.saleDate)
-  })
-  const avgCompCap = comps.length ? comps.reduce((s, c) => s + c.capRate, 0) / comps.length : null
   const q = quickFinancials(p, asOf)
   const mtm = markToMarket(p, asOf)
 
@@ -74,7 +68,7 @@ export default function AnalystView({ property: p }: { property: Property }) {
       <Card title="Cap rates & value">
         <StatGrid>
           <Stat label="Market cap rate" value={fmt.pct(p.market.marketCapRate.value, 2)} src={p.market.marketCapRate} />
-          <Stat label="Avg comp cap" value={avgCompCap !== null ? fmt.pct(avgCompCap, 2) : '—'} />
+          <Stat label="Avg comp cap" value="—" hint="Public sale records don’t include income" />
           <Stat label="Year-1 NOI (quick)" value={fmt.usdCompact(q.noi)} />
           <Stat label="Implied value" value={fmt.usdCompact(q.impliedValue)} hint="NOI ÷ market cap" />
           <Stat label="Market rent" value={rent(p.market.marketRent.value)} src={p.market.marketRent} />
@@ -87,34 +81,7 @@ export default function AnalystView({ property: p }: { property: Property }) {
         </StatGrid>
       </Card>
 
-      <Card title={`Historical sale comps · ${fmt.label(p.assetType)}`} aside={<SourceBadge data={{ source: 'estimated', sourceName: 'Sample comps (fictional)' }} />}>
-        <table className="w-full text-xs">
-          <thead className="text-left text-[10px] uppercase tracking-wide text-slate-500">
-            <tr>
-              <th className="pb-1 font-medium">Property / date</th>
-              <th className="pb-1 text-right font-medium">{isMF ? '$/unit' : '$/SF'}</th>
-              <th className="pb-1 text-right font-medium">Cap</th>
-            </tr>
-          </thead>
-          <tbody>
-            {comps.map((c) => (
-              <tr key={c.id} className="border-t border-slate-700/70">
-                <td className="py-1.5 pr-2">
-                  <div className="font-medium">{c.name}</div>
-                  <div className="text-[10px] text-slate-500">
-                    {fmt.monthYear(c.saleDate)} · {SUBMARKETS[c.submarket].name}
-                    {c.submarket === p.location.submarket ? ' · same submarket' : ''}
-                  </div>
-                </td>
-                <td className="py-1.5 text-right tabular-nums">
-                  {isMF && c.units ? fmt.usdCompact(c.price / c.units) : `$${(c.price / c.sf).toFixed(0)}`}
-                </td>
-                <td className="py-1.5 text-right tabular-nums">{fmt.pct(c.capRate, 2)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </Card>
+      <SaleCompsCard property={p} />
 
       {p.locationContext && (
         <Card title="Trade area">
