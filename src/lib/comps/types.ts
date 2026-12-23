@@ -16,7 +16,7 @@ export type CompGroup = 'office' | 'retail' | 'industrial' | 'multifamily' | 'mi
  * - city-verified: the assessor coded it a valid sale (2024 only, the one year published)
  * - passed-checks: passed our rules; the city has published no code for its year
  * - not-on-2024-list: passed our rules, but it's a 2024 sale the city's list leaves out (never in a median)
- * - approved: outside our price range, then approved by the analyst (`src/data/compReviews.ts`)
+ * - approved: sent to review by our rules, then approved by the analyst (`src/data/compReviews.ts`)
  */
 export type CompCheck = 'city-verified' | 'passed-checks' | 'not-on-2024-list' | 'approved'
 
@@ -29,11 +29,18 @@ export interface CompSale {
   address: string
   unit?: string
   group: CompGroup
+  /** What typed an office or retail sale, which the use code can't: OpenStreetMap tags on the lot, or the city's 2024 building type. */
+  typedBy?: 'osm' | 'city'
+  /**
+   * parcel-layer: the parcel's latest transfer. city-2024-list: a sale the
+   * parcel layer no longer shows, with the 2024 list's price, date and building SF.
+   */
+  origin: 'parcel-layer' | 'city-2024-list'
   /** City use code, e.g. "06" or "03-610" (see `decodeLandUse`). */
   useCode: string
   saleDate: ISODate
   price: USD
-  /** The city's current gross building area, not the size at the sale and not rentable SF. */
+  /** Gross building area: the city's current figure (its 2024 figure for `city-2024-list`). Not the size at the sale, and not rentable SF. */
   grossSF: SF
   units?: number
   yearBuilt?: number
@@ -51,9 +58,23 @@ export interface CompSale {
 }
 
 /** Why a sale waits for the analyst instead of counting. */
-export type ReviewReason = 'below-range' | 'above-range' | 'no-assessed-value'
+export type ReviewReason = 'below-range' | 'above-range' | 'no-assessed-value' | 'same-price-and-date' | 'on-hold'
 
-export type ReviewSale = Omit<CompSale, 'check'> & { reason: ReviewReason }
+/** Another parcel recorded at the same price on the same day. */
+export interface PriceTwin {
+  address: string
+  book?: string
+  page?: string
+}
+
+export type ReviewSale = Omit<CompSale, 'check'> & {
+  reason: ReviewReason
+  /** Price ÷ assessed value on the 2026 tax roll, for reference. */
+  ratio2026?: number
+  twins?: PriceTwin[]
+  /** The analyst's reason for holding it; missing while undecided. */
+  held?: string
+}
 
 export interface CompsSnapshot {
   meta: {
@@ -69,13 +90,15 @@ export interface CompsSnapshot {
   review: ReviewSale[]
 }
 
-/** The analyst's decision on a sale in the needs-review list. */
+/** The analyst's decision on a sale (`src/data/compReviews.ts`). */
 export interface CompReview {
-  /** The sale's id. */
+  /** The sale's id when it was decided. */
   id: string
-  decision: 'approve' | 'reject'
+  address: string
+  price: USD
+  decision: 'approve' | 'reject' | 'hold'
   decidedAt: ISODate
-  note?: string
+  reason: string
 }
 
 export interface MedianStat {

@@ -1,13 +1,15 @@
 import { fmt } from '../format'
 import { CITY_LIST_YEAR, COMPS_SINCE, NOMINAL_PRICE, RATIO_RANGE, type ExcludeReason } from './rules'
-import { COMP_GROUPS, MIN_FOR_MEDIAN, pricePerSF } from './stats'
-import type { CompCheck, CompGroup, CompsSnapshot, GroupStats, MedianStat, ReviewReason } from './types'
+import { COMP_GROUPS, FEW_SALES, MIN_FOR_MEDIAN, pricePerSF, restsOnFew } from './stats'
+import type { CompCheck, CompGroup, CompReview, CompsSnapshot, GroupStats, MedianStat, PriceTwin, ReviewReason, ReviewSale } from './types'
 
 /** Every transfer the refresh looked at, counted: saved in the snapshot and printed in docs/comps-coverage.md. */
 export interface CompsCoverage {
   /** Commercial transfers since `COMPS_SINCE`, one per parcel. */
   transfers: number
   excluded: Partial<Record<ExcludeReason, number>>
+  /** Valid sales on the city's 2024 list that the parcel layer no longer shows as commercial. */
+  fromCityList: { found: number; added: number; review: number; excluded: Partial<Record<ExcludeReason, number>> }
   needsReview: Partial<Record<ReviewReason, number>>
   checks: Partial<Record<CompCheck, number>>
   byYear: Record<string, Partial<Record<CompCheck, number>>>
@@ -24,16 +26,14 @@ export interface CompsCoverage {
     passedOurRules: number
     passedNotOnList: number
   }
-  osmTyping: Partial<Record<'typed' | 'no-tags' | 'no-majority' | 'not-in-snapshot', number>>
-  /** Condo units listed as office or retail from tags on the whole lot. */
-  typedCondos: number
-  /** Comps whose exact price and date the layer also shows on another parcel: one price may cover both. */
-  samePriceAndDate: { id: string; address: string; saleDate: string; price: number; check: CompCheck; others: string[] }[]
+  /** Office, retail and untyped comps by what typed them; `osmCondos` are units typed from tags on the whole lot. */
+  typing: { osm: number; city: number; none: number; osmCondos: number }
+  /** Every decision on file, with its sale's date and ratios when the sale is still in the data. */
+  decisions: (Omit<CompReview, 'id'> & { saleDate?: string; ratio?: number; ratio2026?: number; book?: string; page?: string })[]
   /** Priced transfers, and those with no earlier owner to compare surnames with. */
   priced: number
   sellerNotFound: number
   keptFromEarlier: number
-  withdrawn: number
   groups: Record<CompGroup, GroupStats>
 }
 
@@ -46,6 +46,7 @@ const EXCLUDED: Record<ExcludeReason, string> = {
   lender: 'Our rule: buyer is a lender or HUD (foreclosure)',
   family: 'Our rule: buyer and seller share a surname',
   'no-building-sf': 'No building SF in the city record',
+  residential: 'City now records it as a house of 5 units or fewer',
   rejected: 'Rejected by the analyst',
 }
 
@@ -56,6 +57,8 @@ export const REVIEW_REASONS: Record<ReviewReason, string> = {
   'below-range': `Below ${RATIO_RANGE.low}x`,
   'above-range': `Above ${RATIO_RANGE.high}x`,
   'no-assessed-value': 'No assessed value',
+  'same-price-and-date': 'Same price and date as another parcel',
+  'on-hold': 'Passed the rules, held by the analyst',
 }
 
 export const CHECK_LABELS: Record<CompCheck, string> = {
@@ -68,14 +71,27 @@ const CHECKS = Object.keys(CHECK_LABELS) as CompCheck[]
 
 const sum = (r: Partial<Record<string, number>>) => Object.values(r).reduce<number>((s, n) => s + (n ?? 0), 0)
 const share = (n: number, of: number) => (of ? fmt.pct(n / of, 0) : '0%')
-const stat = (m: MedianStat, unit = '') => `${m.median === null ? '–' : `${fmt.usd(m.median)}${unit}`} (${m.count})`
+const stat = (m: MedianStat, unit = '') => `${m.median === null ? '–' : `${fmt.usd(m.median)}${unit}`} (${m.count}${restsOnFew(m) ? ', few' : ''})`
+const times = (n: number | undefined) => (n === undefined ? '–' : `${n.toFixed(2)}x`)
+export const deed = (s: { book?: string; page?: string }) => (s.book && s.page ? `${s.book}/${s.page}` : '–')
+const at = (s: { address: string; unit?: string }) => `${s.address}${s.unit ? `, unit ${s.unit}` : ''}`
+
+/** The same deed on another parcel is one sale under two lot numbers, or one deed for two lots. */
+const twinText = (s: ReviewSale) => (t: PriceTwin) => `${t.address}, deed ${deed(t)}${deed(t) !== '–' && deed(t) === deed(s) ? ' (the same deed)' : ''}`
+
+const exclusions = (of: Partial<Record<ExcludeReason, number>>) => (Object.keys(EXCLUDED) as ExcludeReason[]).filter((k) => of[k]).map((k) => [EXCLUDED[k], of[k]!] as const)
 
 /** docs/comps-coverage.md. */
 export function compsReport({ meta, sales, review }: CompsSnapshot): string {
   const c = meta.coverage
   const list = c.cityList
+  const added = c.fromCityList
   const mf = c.groups.multifamily.perUnit!
   const unlisted = share(list.passedNotOnList, list.passedOurRules)
+  const undecided = review.filter((s) => !s.held)
+  const held = review.filter((s) => s.held)
+  const settled = c.decisions.filter((d) => d.decision !== 'hold')
+  const lost = c.decisions.filter((d) => !d.saleDate)
   return [
     '# Sale comps: coverage',
     '',
@@ -88,27 +104,29 @@ export function compsReport({ meta, sales, review }: CompsSnapshot): string {
     '| | Sales |',
     '|---|---:|',
     `| Commercial transfers since ${COMPS_SINCE}, latest per parcel | ${c.transfers} |`,
-    ...(Object.keys(EXCLUDED) as ExcludeReason[]).filter((k) => c.excluded[k]).map((k) => `| Excluded. ${EXCLUDED[k]} | ${c.excluded[k]} |`),
-    `| Needs review (listed below, in no median) | ${sum(c.needsReview)} |`,
-    ...(c.keptFromEarlier ? [`| Kept from earlier refreshes (parcel has since changed hands) | ${c.keptFromEarlier} |`] : []),
+    ...exclusions(c.excluded).map(([label, n]) => `| Excluded. ${label} | −${n} |`),
+    `| Added. Valid ${CITY_LIST_YEAR} sales on the city's list that the parcel layer no longer shows as commercial | +${added.found} |`,
+    ...exclusions(added.excluded).map(([label, n]) => `| Excluded from those. ${label} | −${n} |`),
+    ...(c.keptFromEarlier ? [`| Kept from earlier refreshes (parcel has since changed hands) | +${c.keptFromEarlier} |`] : []),
+    `| Needs review: ${held.length} on hold, ${undecided.length} not decided (listed below, in no median) | −${review.length} |`,
     `| **Comps** | **${sales.length}** |`,
     '',
     `Multi-property checks flag ${c.multiProperty.flagged} priced transfers: ${c.multiProperty.sameOwnerOnPlat} where the buyer owns another lot on the same plat, ${c.multiProperty.sharedDeed} where another parcel has the same deed book and page, and ${c.multiProperty.adjoiningOtherPlat} where the buyer owns an adjoining lot on a different plat. One sale can trip more than one. Caught only by the last two checks: ${c.multiProperty.onlyNewChecks}.`,
-    ...(c.withdrawn ? ['', `${c.withdrawn} sales in the last snapshot are gone because the city changed their record or a rule now excludes them.`] : []),
     '',
     `## Against the city's ${CITY_LIST_YEAR} codes`,
     '',
-    `The assessor published validity codes for ${CITY_LIST_YEAR} only. Where a sale has one, it overrides our rules both ways.`,
+    `The assessor published validity codes for ${CITY_LIST_YEAR} only. Where a sale has one, it overrides our rules both ways, except that a price and date shared with another parcel goes to review.`,
     '',
     `- **Restored:** ${list.restored} of the ${list.valid} sales the city codes valid would have been left out by our rules (${Object.entries(list.restoredFrom).map(([k, n]) => `${VERDICTS[k] ?? k} ${n}`).join(', ')}).`,
     `- **Multi-parcel:** our rules caught ${list.multiParcelCaught} of the ${list.multiParcel} the city codes multi-parcel.`,
+    `- **Added:** ${added.added} of ${added.found} valid sales the parcel layer no longer shows as commercial, with the ${CITY_LIST_YEAR} list's own price, date and building SF. ${added.review} went to review as possible duplicates.`,
     `- **Not on the city's list:** ${list.passedNotOnList} of the ${list.passedOurRules} ${CITY_LIST_YEAR} sales that pass our rules (${unlisted}). They are labeled "${CHECK_LABELS['not-on-2024-list']}" and left out of every median. **Other years have no city list to check against, so a similar share of their "${CHECK_LABELS['passed-checks']}" sales may not be valid market sales.**`,
     '',
     '## Medians by type',
     '',
-    `Price per SF of gross building area, using the city's current building size: not rentable SF, and not necessarily the size when it sold. The number of sales is in parentheses. With fewer than ${MIN_FOR_MEDIAN} sales there is no median. "Combined" is city-verified, passed our checks and approved.`,
+    `Price per SF of gross building area, using the city's current building size (its ${CITY_LIST_YEAR} size for sales added from the list): not rentable SF, and not necessarily the size when it sold. The number of sales is in parentheses, with "few" under ${FEW_SALES}. With fewer than ${MIN_FOR_MEDIAN} sales there is no median. "Combined" is city-verified, passed our checks and approved.`,
     '',
-    '| Type | Listed | City-verified $/gross SF | Combined $/gross SF | Not in medians |',
+    '| Type | Listed | City-verified $/gross SF | Combined $/gross SF | Listed, not in medians |',
     '|---|---:|---:|---:|---:|',
     ...COMP_GROUPS.map(({ id, label }) => {
       const g = c.groups[id]
@@ -125,33 +143,23 @@ export function compsReport({ meta, sales, review }: CompsSnapshot): string {
     '',
     '## Office, retail or not recorded',
     '',
-    `The city's use codes don't separate office from retail, so the type comes from the OpenStreetMap tags in the citywide snapshot: ${c.osmTyping.typed ?? 0} sales typed, ${c.osmTyping['no-tags'] ?? 0} with no office or shop tag, ${c.osmTyping['no-majority'] ?? 0} with no clear majority and ${c.osmTyping['not-in-snapshot'] ?? 0} not in the snapshot. The last three are in their own group and in no office or retail median.`,
-    ...(c.typedCondos ? ['', `${c.typedCondos} of the office and retail comps are condo units typed from tags anywhere on their lot, which may belong to another unit.`] : []),
+    `The city's use codes don't separate office from retail. ${c.typing.osm} comps are typed from the OpenStreetMap tags in the citywide snapshot, ${c.typing.city} more from the building type on the city's ${CITY_LIST_YEAR} list, and ${c.typing.none} have neither, or a type that could be either (such as a service shop or garage). Those are in their own group and in no office or retail median.`,
+    ...(c.typing.osmCondos ? ['', `${c.typing.osmCondos} of them are condo units typed from tags anywhere on their lot, which may belong to another unit.`] : []),
     '',
-    ...(c.samePriceAndDate.length
-      ? [
-          '## Same price and date as another parcel',
-          '',
-          'These are still listed and counted, but one price may cover both properties, which would overstate the price per SF. Round prices can match by chance.',
-          '',
-          '| Address | Sale date | Price | Label | Same price and date |',
-          '|---|---|---:|---|---|',
-          ...c.samePriceAndDate.map((s) => `| ${s.address} | ${s.saleDate} | ${fmt.usd(s.price)} | ${CHECK_LABELS[s.check]} | ${s.others.join('; ')} |`),
-          '',
-        ]
-      : []),
     '## Needs review',
     '',
-    `Price below ${RATIO_RANGE.low}x or above ${RATIO_RANGE.high}x the current assessed value, or no assessed value to compare with. None is in a list or a median until approved in \`src/data/compReviews.ts\`.`,
+    `Price below ${RATIO_RANGE.low}x or above ${RATIO_RANGE.high}x the current assessed value, no assessed value, or the same price and date as another parcel. None is in a list or a median until approved in \`src/data/compReviews.ts\`. The 2026 tax roll is a reference only.`,
+    ...reviewTable('Not decided', undecided),
+    ...reviewTable('On hold', held),
     '',
-    '| Address | Sale date | Price | Gross SF | $/gross SF | Price ÷ assessed | Why | Deed | Id |',
-    '|---|---|---:|---:|---:|---:|---|---|---|',
-    ...[...review]
-      .sort((a, b) => a.reason.localeCompare(b.reason) || (a.ratio ?? 0) - (b.ratio ?? 0) || a.id.localeCompare(b.id))
-      .map(
-        (s) =>
-          `| ${s.address}${s.unit ? `, unit ${s.unit}` : ''} | ${s.saleDate} | ${fmt.usd(s.price)} | ${fmt.int(s.grossSF)} | ${fmt.usd(pricePerSF(s))} | ${s.ratio === undefined ? '–' : `${s.ratio.toFixed(2)}x`} | ${REVIEW_REASONS[s.reason]} | ${s.book && s.page ? `${s.book}/${s.page}` : '–'} | \`${s.id}\` |`,
-      ),
+    '## Decisions on file',
+    '',
+    'Approved and rejected sales. A refresh reads these before any rule, so it never undoes one.',
+    '',
+    '| Address | Sale date | Price | ÷ assessed | ÷ 2026 roll | Deed | Decision | Reason |',
+    '|---|---|---:|---:|---:|---|---|---|',
+    ...settled.map((d) => `| ${d.address} | ${d.saleDate ?? '–'} | ${fmt.usd(d.price)} | ${times(d.ratio)} | ${times(d.ratio2026)} | ${deed(d)} | ${d.decision === 'approve' ? 'Approved' : 'Rejected'} ${d.decidedAt} | ${d.reason} |`),
+    ...(lost.length ? ['', `No longer in the city's data, or recorded at another price: ${lost.map((d) => d.address).join(', ')}.`] : []),
     '',
     '## What this can miss',
     '',
@@ -159,13 +167,30 @@ export function compsReport({ meta, sales, review }: CompsSnapshot): string {
     '- Related companies with different names look like strangers. The surname check needs a person on one side.',
     `- The surname check could not run on ${c.sellerNotFound} of the ${c.priced} priced transfers: no earlier tax roll shows a different owner.`,
     '- A buyer who already owned a lot on the plat is flagged as a multi-property sale even when only one lot sold.',
-    "- The parcel layer keeps only a parcel's latest transfer. Sales replaced before the first refresh are not here.",
+    `- The parcel layer keeps only a parcel's latest transfer. Apart from the ${CITY_LIST_YEAR} list, sales replaced before the first refresh are not here.`,
     '- Building area and assessed value are current, not as of the sale. A later renovation or addition skews both.',
-    '- Cap rates are not published by these sources, so none is shown.',
+    '- Public sale records include no income, so no cap rate is shown.',
     '',
     '## Sources',
     '',
     ...meta.sources.map((s) => `- ${s.name}: ${s.url}`),
     '',
   ].join('\n')
+}
+
+function reviewTable(title: string, sales: ReviewSale[]): string[] {
+  if (!sales.length) return []
+  return [
+    '',
+    `### ${title} (${sales.length})`,
+    '',
+    '| Address | Sale date | Price | Gross SF | $/gross SF | ÷ assessed | ÷ 2026 roll | Deed | Why |',
+    '|---|---|---:|---:|---:|---:|---:|---|---|',
+    ...[...sales]
+      .sort((a, b) => a.reason.localeCompare(b.reason) || (a.ratio ?? 0) - (b.ratio ?? 0) || a.id.localeCompare(b.id))
+      .map((s) => {
+        const why = [REVIEW_REASONS[s.reason] + (s.twins ? `: ${s.twins.map(twinText(s)).join('; ')}` : ''), s.held].filter(Boolean).join('. ')
+        return `| ${at(s)} | ${s.saleDate} | ${fmt.usd(s.price)} | ${fmt.int(s.grossSF)} | ${fmt.usd(pricePerSF(s))} | ${times(s.ratio)} | ${times(s.ratio2026)} | ${deed(s)} | ${why} |`
+      }),
+  ]
 }

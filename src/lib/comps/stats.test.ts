@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { groupStats, medianStat } from './stats'
+import { groupStats, medianStat, restsOnFew } from './stats'
 import type { CompCheck, CompGroup, CompSale } from './types'
 
 const sale = (perSF: number, check: CompCheck = 'passed-checks', group: CompGroup = 'retail', units?: number) => ({ price: perSF * 1_000, grossSF: 1_000, check, group, units }) as CompSale
@@ -10,6 +10,11 @@ describe('medians', () => {
     expect(medianStat([])).toEqual({ count: 0, median: null })
     expect(medianStat([5, 1, 4, 2, 300])).toEqual({ count: 5, median: 4 })
     expect(medianStat([6, 1, 2, 3, 4, 5])).toEqual({ count: 6, median: 3.5 })
+  })
+
+  it('say when they rest on fewer than ten sales', () => {
+    const of = (n: number) => restsOnFew(medianStat(Array(n).fill(1)))
+    expect([4, 5, 9, 10].map(of)).toEqual([false, true, true, false])
   })
 
   it('show city-verified apart from combined, and leave out 2024 sales the city doesn’t list', () => {

@@ -2,8 +2,9 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { isEntity } from './owners'
+import { COMP_REVIEWS } from '../../data/compReviews'
 import { compsReport } from './report'
-import { COMPS_SINCE, NOMINAL_PRICE, RATIO_RANGE } from './rules'
+import { COMPS_SINCE, decisionFor, NOMINAL_PRICE, RATIO_RANGE } from './rules'
 import { COMP_GROUPS, groupStats } from './stats'
 import type { CompsSnapshot } from './types'
 
@@ -14,7 +15,7 @@ const sum = (r: Partial<Record<string, number>>) => Object.values(r).reduce<numb
 /** Every field a saved sale may have. A new one is a decision: never an owner, buyer or seller. */
 const FIELDS = [
   'id', 'parcelId', 'pin', 'address', 'unit', 'group', 'useCode', 'saleDate', 'price', 'grossSF', 'units', 'yearBuilt', 'assessed', 'ratio', 'book', 'page',
-  'check', 'reason', 'neighborhood', 'point', 'retrievedAt',
+  'typedBy', 'origin', 'check', 'reason', 'ratio2026', 'twins', 'held', 'neighborhood', 'point', 'retrievedAt',
 ]
 
 describe('committed comps snapshot', () => {
@@ -40,7 +41,19 @@ describe('committed comps snapshot', () => {
   it('keeps sales outside the price range in review unless verified or approved', () => {
     const inRange = (r: number | undefined) => r !== undefined && r >= RATIO_RANGE.low && r <= RATIO_RANGE.high
     expect(sales.filter((s) => !inRange(s.ratio) && s.check !== 'city-verified' && s.check !== 'approved')).toEqual([])
-    expect(review.filter((s) => inRange(s.ratio))).toEqual([])
+    expect(review.filter((s) => inRange(s.ratio) && !s.twins && !s.held)).toEqual([])
+  })
+
+  it('has no two undecided comps at the same price on the same day', () => {
+    const undecided = sales.filter((s) => !decisionFor(s, COMP_REVIEWS)).map((s) => `${s.saleDate}@${s.price}`)
+    expect(new Set(undecided).size).toBe(undecided.length)
+  })
+
+  it('follows every decision on file', () => {
+    for (const d of COMP_REVIEWS) {
+      const [kept, waiting] = [sales, review].map((list) => list.some((s) => decisionFor(s, [d])))
+      expect([d.address, kept, waiting]).toEqual([d.address, d.decision === 'approve', d.decision === 'hold'])
+    }
   })
 
   it('uses the 2024 labels only for 2024', () => {
@@ -51,7 +64,7 @@ describe('committed comps snapshot', () => {
 
   it('accounts for every transfer, and its medians recompute', () => {
     const c = meta.coverage
-    expect(sum(c.excluded) + sum(c.needsReview) + sales.length - c.keptFromEarlier).toBe(c.transfers)
+    expect(sum(c.excluded) + sum(c.fromCityList.excluded) + review.length + sales.length - c.keptFromEarlier).toBe(c.transfers + c.fromCityList.found)
     expect(sum(c.needsReview)).toBe(review.length)
     for (const { id } of COMP_GROUPS) expect(c.groups[id]).toEqual(groupStats(sales, id))
   })

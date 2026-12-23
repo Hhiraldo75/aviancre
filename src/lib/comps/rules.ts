@@ -53,6 +53,7 @@ export type ExcludeReason =
   | 'lender'
   | 'family'
   | 'no-building-sf'
+  | 'residential'
   | 'rejected'
 
 export interface SaleFacts {
@@ -82,29 +83,71 @@ export function ourRules(s: SaleFacts, x: SaleSignals): Exclude<SaleOutcome, { s
   return null
 }
 
-/**
- * A sale needs a real price and a building. Then the city's code decides,
- * either way; without one, our rules do, and the analyst decides the sales
- * those send to review.
- */
-export function classifySale(s: SaleFacts, x: SaleSignals, code?: CityCode, review?: CompReview): SaleOutcome {
-  if (s.price < NOMINAL_PRICE) return { status: 'excluded', reason: 'nominal' }
-  if (code && code !== 'valid') return { status: 'excluded', reason: `city-${code}` }
-  if (s.grossSF <= 0) return { status: 'excluded', reason: 'no-building-sf' }
-  if (code === 'valid') return { status: 'kept', check: 'city-verified' }
-  const ours = ourRules(s, x)
-  if (ours?.status === 'review' && review) return review.decision === 'approve' ? { status: 'kept', check: 'approved' } : { status: 'excluded', reason: 'rejected' }
-  if (ours) return ours
-  return { status: 'kept', check: s.saleDate.startsWith(CITY_LIST_YEAR) ? 'not-on-2024-list' : 'passed-checks' }
+/** The decision on a sale: by id, or by parcel and price when the city has since corrected its date. */
+export const decisionFor = (sale: { id: string; parcelId: string; price: number }, decisions: CompReview[]): CompReview | undefined =>
+  decisions.find((d) => d.id === sale.id) ?? decisions.find((d) => d.id.startsWith(`${sale.parcelId}@`) && d.price === sale.price)
+
+/** What a sale was checked against. */
+export interface SaleEvidence {
+  signals: SaleSignals
+  /** The assessor's 2024 code. */
+  code?: CityCode
+  /** Another parcel was recorded at the same price on the same day. */
+  samePriceAndDate?: boolean
+  decision?: CompReview
 }
 
-/** The comps group of a city use code; undefined when it isn't a building we compare (vacant land, utilities, houses). */
-export function compGroup(useCode: string | undefined, osm: CitywideParcel['osm'] | undefined): CompGroup | undefined {
+/**
+ * A sale needs a real price and a building. Past that the analyst's decision
+ * is final; then a price another parcel shares goes to review; then the city's
+ * code decides, either way; and without one, our rules do.
+ */
+export function classifySale(s: SaleFacts, { signals, code, samePriceAndDate, decision }: SaleEvidence): SaleOutcome {
+  if (s.price < NOMINAL_PRICE) return { status: 'excluded', reason: 'nominal' }
+  if (decision?.decision === 'reject') return { status: 'excluded', reason: 'rejected' }
+  if (code && code !== 'valid' && !decision) return { status: 'excluded', reason: `city-${code}` }
+  if (s.grossSF <= 0) return { status: 'excluded', reason: 'no-building-sf' }
+  if (decision?.decision === 'approve') return { status: 'kept', check: code === 'valid' ? 'city-verified' : 'approved' }
+  if (decision) {
+    const undecided = classifySale(s, { signals, code, samePriceAndDate })
+    return { status: 'review', reason: undecided.status === 'review' ? undecided.reason : 'on-hold' }
+  }
+  const ours = code === 'valid' ? null : ourRules(s, signals)
+  if (ours?.status === 'excluded') return ours
+  if (samePriceAndDate) return { status: 'review', reason: 'same-price-and-date' }
+  if (code === 'valid') return { status: 'kept', check: 'city-verified' }
+  return ours ?? { status: 'kept', check: s.saleDate.startsWith(CITY_LIST_YEAR) ? 'not-on-2024-list' : 'passed-checks' }
+}
+
+/**
+ * Office or retail, from the building type on the city's 2024 list ("18B -
+ * Office Bldg Class B", "17 - Store"). Undefined for types that are neither or
+ * could be either: garages, theaters, service shops, storage, mills.
+ */
+export function cityBuildingUse(buildingType: string | undefined): 'office' | 'retail' | undefined {
+  const type = buildingType ?? ''
+  if (/^(18[A-Z]?|56)\b/.test(type)) return 'office'
+  if (/^(17|171|15R|21|30|90)\b/.test(type)) return 'retail'
+  return undefined
+}
+
+/**
+ * The comps group of a city use code; undefined when it isn't a building we
+ * compare (vacant land, utilities, houses). Office and retail come from the
+ * OpenStreetMap tags on the lot, else the city's building type.
+ */
+export function compGroup(
+  useCode: string | undefined,
+  osm?: CitywideParcel['osm'],
+  buildingType?: string,
+): { group: CompGroup; typedBy?: CompSale['typedBy'] } | undefined {
   const category = decodeLandUse(useCode)?.category
-  if (category === 'multifamily' || category === 'mixed-use' || category === 'industrial') return category
+  if (category === 'multifamily' || category === 'mixed-use' || category === 'industrial') return { group: category }
   if (category !== 'commercial') return undefined
   const type = commercialType(osm ?? { office: 0, retail: 0 }).type
-  return type === 'commercial' ? 'commercial-untyped' : type
+  if (type !== 'commercial') return { group: type, typedBy: 'osm' }
+  const use = cityBuildingUse(buildingType)
+  return use ? { group: use, typedBy: 'city' } : { group: 'commercial-untyped' }
 }
 
 const M_PER_DEG_LAT = 111_320
@@ -146,7 +189,7 @@ const CORRECTION_DAYS = 90
  * the snapshot stay when the parcel has since changed hands (at any price) or
  * left the layer. One whose date or price the city corrected is dropped.
  */
-export function keepHistory(previous: CompSale[], latest: Map<string, { saleDate: string; price: number }>): CompSale[] {
+export function keepHistory<T extends Pick<CompSale, 'parcelId' | 'saleDate' | 'price'>>(previous: T[], latest: Map<string, { saleDate: string; price: number }>): T[] {
   return previous.filter((s) => {
     const now = latest.get(s.parcelId)
     if (!now) return true

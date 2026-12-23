@@ -1,9 +1,10 @@
 import type { Polygon } from 'geojson'
 import { describe, expect, it } from 'vitest'
-import { ADJOINING_M, classifySale, compGroup, keepHistory, NO_SIGNALS, outlineDistanceM, parseCityCode, type SaleFacts } from './rules'
-import type { CompSale } from './types'
+import { ADJOINING_M, cityBuildingUse, classifySale as classify, compGroup, decisionFor, keepHistory, NO_SIGNALS, outlineDistanceM, parseCityCode, type CityCode, type SaleFacts, type SaleSignals } from './rules'
+import type { CompReview, CompSale } from './types'
 
 const sale = (over: Partial<SaleFacts> = {}): SaleFacts => ({ id: '001-0001-0000@2025-05-01', saleDate: '2025-05-01', price: 1_000_000, grossSF: 5_000, assessed: 900_000, ...over })
+const classifySale = (s: SaleFacts, signals: SaleSignals, code?: CityCode, decision?: CompReview, samePriceAndDate = false) => classify(s, { signals, code, decision, samePriceAndDate })
 const multi = { ...NO_SIGNALS, sameOwnerOnPlat: true }
 
 describe('the city’s codes', () => {
@@ -71,33 +72,80 @@ describe('our rules, without a city code', () => {
   })
 })
 
-describe('the analyst’s decisions', () => {
-  const review = (decision: 'approve' | 'reject') => ({ id: sale().id, decision, decidedAt: '2026-12-22' })
+describe('the same price and date on another parcel', () => {
+  const twin = (code?: CityCode, signals = NO_SIGNALS, over: Partial<SaleFacts> = {}) => classifySale(sale(over), signals, code, undefined, true)
+  const review = { status: 'review', reason: 'same-price-and-date' }
 
-  it('settle a sale in review', () => {
-    expect(classifySale(sale({ price: 200_000 }), NO_SIGNALS, undefined, review('approve'))).toEqual({ status: 'kept', check: 'approved' })
-    expect(classifySale(sale({ price: 200_000 }), NO_SIGNALS, undefined, review('reject'))).toEqual({ status: 'excluded', reason: 'rejected' })
+  it('goes to review in every year, even when the city codes it valid', () => {
+    expect(twin()).toEqual(review)
+    expect(twin(undefined, NO_SIGNALS, { saleDate: '2023-02-01' })).toEqual(review)
+    expect(twin('valid', NO_SIGNALS, { saleDate: '2024-02-01' })).toEqual(review)
+    expect(twin(undefined, NO_SIGNALS, { price: 9_000_000 })).toEqual(review)
   })
 
-  it('don’t bring back a multi-property sale', () => {
-    expect(classifySale(sale({ price: 200_000 }), multi, undefined, review('approve'))).toEqual({ status: 'excluded', reason: 'multi-property' })
+  it('stays out when it’s already excluded', () => {
+    expect(twin(undefined, multi)).toEqual({ status: 'excluded', reason: 'multi-property' })
+    expect(twin('multi-parcel')).toEqual({ status: 'excluded', reason: 'city-multi-parcel' })
+  })
+})
+
+describe('the analyst’s decisions', () => {
+  const decide = (decision: CompReview['decision']): CompReview => ({ id: sale().id, address: '1 Example St', price: 200_000, decision, decidedAt: '2026-12-22', reason: 'Test' })
+  const low = sale({ price: 200_000 })
+
+  it('settle a sale in review', () => {
+    expect(classifySale(low, NO_SIGNALS, undefined, decide('approve'))).toEqual({ status: 'kept', check: 'approved' })
+    expect(classifySale(low, NO_SIGNALS, undefined, decide('reject'))).toEqual({ status: 'excluded', reason: 'rejected' })
+    expect(classifySale(low, NO_SIGNALS, undefined, decide('hold'))).toEqual({ status: 'review', reason: 'below-range' })
+  })
+
+  it('win over the rules, the city’s code and a shared price, so a refresh never undoes one', () => {
+    expect(classifySale(low, multi, 'multi-parcel', decide('approve'), true)).toEqual({ status: 'kept', check: 'approved' })
+    expect(classifySale(low, NO_SIGNALS, 'valid', decide('approve'), true)).toEqual({ status: 'kept', check: 'city-verified' })
+    expect(classifySale(sale(), NO_SIGNALS, 'valid', decide('reject'))).toEqual({ status: 'excluded', reason: 'rejected' })
+    expect(classifySale(sale(), NO_SIGNALS, 'valid', decide('hold'))).toEqual({ status: 'review', reason: 'on-hold' })
+  })
+
+  it('can’t approve a sale with no price', () => {
+    expect(classifySale(sale({ price: 0 }), NO_SIGNALS, undefined, decide('approve'))).toEqual({ status: 'excluded', reason: 'nominal' })
+  })
+
+  it('follow the parcel when the city corrects the date, but not to a sale at another price', () => {
+    const found = (id: string, price: number) => decisionFor({ id, parcelId: '001-0001-0000', price }, [decide('hold')])?.decision
+    expect(found('001-0001-0000@2025-05-01', 1)).toBe('hold')
+    expect(found('001-0001-0000@2024-05-01', 200_000)).toBe('hold')
+    expect(found('001-0001-0000@2026-05-01', 300_000)).toBeUndefined()
+    expect(decisionFor({ id: '001-0001-0002@2025-05-01', parcelId: '001-0001-0002', price: 200_000 }, [decide('hold')])).toBeUndefined()
   })
 })
 
 describe('comp groups', () => {
   it('follow the use code, and OpenStreetMap tags for office and retail', () => {
-    expect(['03-610', '04-05U', '07'].map((c) => compGroup(c, undefined))).toEqual(['multifamily', 'mixed-use', 'industrial'])
-    expect(compGroup('06', { office: 2, retail: 1 })).toBe('office')
-    expect(compGroup('24', { office: 0, retail: 1 })).toBe('retail')
+    expect(['03-610', '04-05U', '07'].map((c) => compGroup(c)?.group)).toEqual(['multifamily', 'mixed-use', 'industrial'])
+    expect(compGroup('06', { office: 2, retail: 1 }, '17 - Store')).toEqual({ group: 'office', typedBy: 'osm' })
+    expect(compGroup('24', { office: 0, retail: 1 })).toEqual({ group: 'retail', typedBy: 'osm' })
+  })
+
+  it('use the city’s building type only where the tags don’t settle it', () => {
+    expect(compGroup('06', undefined, '18B - Office Bldg Class B')).toEqual({ group: 'office', typedBy: 'city' })
+    expect(compGroup('06', { office: 1, retail: 1 }, '17 - Store')).toEqual({ group: 'retail', typedBy: 'city' })
+    expect(compGroup('07', undefined, '17 - Store')).toEqual({ group: 'industrial' })
   })
 
   it('keep sales with no clear type in their own group', () => {
-    expect(compGroup('06', undefined)).toBe('commercial-untyped')
-    expect(compGroup('06', { office: 1, retail: 1 })).toBe('commercial-untyped')
+    expect(compGroup('06')).toEqual({ group: 'commercial-untyped' })
+    expect(compGroup('06', { office: 1, retail: 1 })).toEqual({ group: 'commercial-untyped' })
   })
 
   it('leave out houses, vacant land, utilities and exempt property', () => {
-    expect(['01', '02', '23', '14', '10', '78', '83', ''].map((c) => compGroup(c, undefined))).toEqual(Array(8).fill(undefined))
+    expect(['01', '02', '23', '14', '10', '78', '83', ''].map((c) => compGroup(c))).toEqual(Array(8).fill(undefined))
+  })
+
+  it('read the city’s building types', () => {
+    const uses = (types: string[]) => [...new Set(types.map(cityBuildingUse))]
+    expect(uses(['18 - Office Bldg Base', '18B - Office Bldg Class B', '18C - Office Bldg Class C', '56 - Office Condo'])).toEqual(['office'])
+    expect(uses(['17 - Store', '171 - Retl Pharmac', '15R - Strip Retail', '21 - Fast Food Ch', '30 - Restaurant', '90 - Retail Condo'])).toEqual(['retail'])
+    expect(uses(['24 - Parking Gara', '25 - Service Shop', '32 - Theater/Cine', '42 - Mill Buildin', '92 - Self Storage', '15 - Five Family', ''])).toEqual([undefined])
   })
 })
 

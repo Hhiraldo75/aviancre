@@ -5,8 +5,9 @@
  *   npm run comps:refresh
  *
  * Sources: the city parcel layer (each parcel's latest transfer), the
- * assessor's 2024 valid-sales layer (validity codes), the tax rolls (the owner
- * before the sale) and the committed citywide snapshot (OpenStreetMap tags,
+ * assessor's 2024 valid-sales layer (validity codes, building types, and sales
+ * the parcel layer no longer shows), the tax rolls (the owner before the sale;
+ * 2026 assessed values for reference) and the committed citywide snapshot (OpenStreetMap tags,
  * neighborhood, location). Rules in src/lib/comps/rules.ts.
  *
  * Writes public/data/comps/sales.json and docs/comps-coverage.md. Owner names
@@ -18,12 +19,13 @@ import { resolve } from 'node:path'
 import type { MultiPolygon, Polygon } from 'geojson'
 import { COMP_REVIEWS } from '../src/data/compReviews'
 import type { CitywideSnapshot } from '../src/lib/citywide/types'
-import { buildComps, type Candidate } from '../src/lib/comps/build'
+import { buildComps, type Candidate, type RecordedPrice } from '../src/lib/comps/build'
 import { isLender, namesIn, ownerKey, priorOwner, sharesSurname, type PriorOwner } from '../src/lib/comps/owners'
 import { compsReport } from '../src/lib/comps/report'
-import { ADJOINING_M, compGroup, COMPS_SINCE, NO_SIGNALS, NOMINAL_PRICE, outlineDistanceM, parseCityCode, type CityCode } from '../src/lib/comps/rules'
+import { ADJOINING_M, CITY_LIST_YEAR, compGroup, COMPS_SINCE, NO_SIGNALS, NOMINAL_PRICE, outlineDistanceM, parseCityCode, type CityCode } from '../src/lib/comps/rules'
 import type { CompsSnapshot } from '../src/lib/comps/types'
 import { interiorPoint } from '../src/lib/geo'
+import { decodeLandUse } from '../src/lib/landUse'
 import { LAYERS, pvdLayer, type FeatureCollection } from '../src/services/providenceGis'
 
 const OUT = resolve('public/data/comps/sales.json')
@@ -36,6 +38,9 @@ const PAGE = 2_000
 const PARALLEL = 4
 const FIELDS =
   'OBJECTID,PIN,PROPID,PlatNum,UnitNum,ParcAddress,MuniUseCode,SalePrice,SaleDate,LastBook,LastPage,AssessedValueTotal,GrBldgArea,NumUnits,YearBuilt,Owner1,Owner2'
+
+const LIST_FIELDS =
+  'PROPID,PIN,PlatNum,UnitNum,ParcAddress,Primary_LUC,Building_Type,N_A_L__Code,GrBldgArea,NumUnits,YearBuilt,Sale_Date,Sale_Price,SaleDate,LastBook,LastPage'
 
 type Row = Record<string, string | number | null | undefined>
 
@@ -109,6 +114,29 @@ async function rollOwners(year: number, parcelIds: string[]): Promise<Map<string
   )
 }
 
+/**
+ * Assessed values on the 2026 roll. A lot the roll lists once, under another
+ * unit suffix ("025-0346-REVO" for "025-0346-0000"), counts as the same lot.
+ */
+async function assessed2026(parcelIds: string[]): Promise<Map<string, number>> {
+  const lot = (id: string) => id.slice(0, 8)
+  const pages = await inParallel(chunks([...new Set(parcelIds.map(lot))], 60), (lots) =>
+    getJSON<{ tax_map?: string; total_assmt?: string }[]>(
+      `https://data.providenceri.gov/resource/${TAX_ROLLS[2026]}.json?${new URLSearchParams({ $select: 'tax_map,total_assmt', $where: lots.map((l) => `starts_with(tax_map,'${l}-')`).join(' or '), $limit: '50000' })}`,
+    ),
+  )
+  const rows = pages.flat().map((r) => ({ id: r.tax_map ?? '', value: Number(r.total_assmt) || 0 }))
+  const byLot = new Map<string, typeof rows>()
+  for (const r of rows) byLot.set(lot(r.id), [...(byLot.get(lot(r.id)) ?? []), r])
+  return new Map(
+    parcelIds.flatMap((id): [string, number][] => {
+      const onLot = byLot.get(lot(id)) ?? []
+      const value = (onLot.find((r) => r.id === id) ?? (onLot.length === 1 ? onLot[0] : undefined))?.value
+      return value ? [[id, value]] : []
+    }),
+  )
+}
+
 const text = (v: Row[string]) => (v === null || v === undefined ? '' : String(v).trim())
 const num = (v: Row[string]) => {
   const n = Number(text(v).replace(/[$,]/g, ''))
@@ -123,7 +151,7 @@ console.log('Sale comps: refreshing from the City of Providence')
 const [layerInfo, parcelRows, validRows] = await Promise.all([
   getJSON<{ editingInfo?: { dataLastEditDate?: number } }>(`${PARCELS}?f=json`),
   layerRows(PARCELS, FIELDS, 'OBJECTID'),
-  layerRows(VALID_SALES, 'PROPID,Sale_Date,N_A_L__Code', 'OBJECTID_1'),
+  layerRows(VALID_SALES, LIST_FIELDS, 'OBJECTID_1'),
 ])
 
 // The layer repeats some parcels; the first row is enough.
@@ -131,10 +159,13 @@ const parcels = new Map<string, Row>()
 for (const r of parcelRows) if (text(r.PROPID) && !parcels.has(text(r.PROPID))) parcels.set(text(r.PROPID), r)
 console.log(`  ${parcels.size} parcels, ${validRows.length} coded 2024 sales`)
 
+const listDay = (r: Row) => (r.Sale_Date ? isoDay(Number(r.Sale_Date)) : '')
+const listId = (r: Row) => `${text(r.PROPID)}@${listDay(r)}`
 const cityCodes = new Map<string, CityCode>()
+const buildingTypes = new Map(validRows.map((r) => [listId(r), text(r.Building_Type)]))
 for (const r of validRows) {
   const code = parseCityCode(text(r.N_A_L__Code))
-  const id = `${text(r.PROPID)}@${r.Sale_Date ? isoDay(Number(r.Sale_Date)) : ''}`
+  const id = listId(r)
   // A sale listed twice counts as valid only if both rows say so.
   if (code && (code !== 'valid' || !cityCodes.has(id))) cityCodes.set(id, code)
 }
@@ -151,7 +182,7 @@ for (const [id, r] of parcels) {
   if (deedKey(r)) byDeed.set(deedKey(r), (byDeed.get(deedKey(r)) ?? new Set()).add(id))
 }
 
-const transfers = [...parcels.values()].filter((r) => compGroup(text(r.MuniUseCode), undefined) && saleDay(r.SaleDate) >= COMPS_SINCE)
+const transfers = [...parcels.values()].filter((r) => compGroup(text(r.MuniUseCode)) && saleDay(r.SaleDate) >= COMPS_SINCE)
 const priced = transfers.filter((r) => num(r.SalePrice) >= NOMINAL_PRICE)
 const samePlat = (a: Row, b: Row) => text(a.PlatNum) === text(b.PlatNum)
 const siblings = (r: Row) => (byOwner.get(ownerKey(text(r.Owner1))) ?? []).filter((s) => s !== r)
@@ -160,7 +191,13 @@ console.log(`  ${transfers.length} commercial transfers since ${COMPS_SINCE}, ${
 const wanted = new Set(priced.flatMap((r) => [r, ...siblings(r).filter((s) => !samePlat(r, s))]).map((r) => Number(r.OBJECTID)))
 const pricedIds = priced.map((r) => text(r.PROPID))
 const years = Object.keys(TAX_ROLLS).map(Number)
-const [shapes, ...rolls] = await Promise.all([outlines([...wanted]), ...years.map((y) => rollOwners(y, pricedIds))])
+const [shapes, values2026, ...rolls] = await Promise.all([outlines([...wanted]), assessed2026(pricedIds), ...years.map((y) => rollOwners(y, pricedIds))])
+
+const addressOf = (r: Row) => text(r.ParcAddress) || `Parcel ${text(r.PROPID)}`
+const roundPoint = (p: readonly number[] | undefined) => p && ([Math.round(p[0] * 1e6) / 1e6, Math.round(p[1] * 1e6) / 1e6] as [number, number])
+const defined = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T
+const unitsOf = (group: string, r: Row) => ((group === 'multifamily' || group === 'mixed-use') && num(r.NumUnits) > 0 ? num(r.NumUnits) : undefined)
+const builtIn = (r: Row) => (num(r.YearBuilt) > 1600 ? num(r.YearBuilt) : undefined)
 
 const sellers: PriorOwner[] = []
 const candidates = transfers.map((r): Candidate => {
@@ -169,18 +206,20 @@ const candidates = transfers.map((r): Candidate => {
   const lot = lots.get(text(r.PIN))
   const shape = shapes.get(Number(r.OBJECTID))
   const useCode = text(r.MuniUseCode)
-  const group = compGroup(useCode, lot?.osm)!
+  const id = `${parcelId}@${saleDate}`
+  const { group, typedBy } = compGroup(useCode, lot?.osm, buildingTypes.get(id))!
   const isPriced = num(r.SalePrice) >= NOMINAL_PRICE
   const point = lot?.point ?? (shape && interiorPoint(shape))
   const optional = {
+    typedBy,
     unit: text(r.UnitNum) || undefined,
-    units: (group === 'multifamily' || group === 'mixed-use') && num(r.NumUnits) > 0 ? num(r.NumUnits) : undefined,
-    yearBuilt: num(r.YearBuilt) > 1600 ? num(r.YearBuilt) : undefined,
+    units: unitsOf(group, r),
+    yearBuilt: builtIn(r),
     assessed: num(r.AssessedValueTotal) > 0 ? num(r.AssessedValueTotal) : undefined,
     book: text(r.LastBook) || undefined,
     page: text(r.LastPage) || undefined,
     neighborhood: lot?.neighborhood,
-    point: point && ([Math.round(point[0] * 1e6) / 1e6, Math.round(point[1] * 1e6) / 1e6] as [number, number]),
+    point: roundPoint(point),
   }
 
   let signals = NO_SIGNALS
@@ -206,26 +245,77 @@ const candidates = transfers.map((r): Candidate => {
   }
 
   const sale: Candidate['sale'] = {
-    id: `${parcelId}@${saleDate}`,
+    id,
     parcelId,
     pin: text(r.PIN),
-    address: text(r.ParcAddress) || `Parcel ${parcelId}`,
+    address: addressOf(r),
     group,
+    origin: 'parcel-layer',
     useCode,
     saleDate,
     price: num(r.SalePrice),
     grossSF: Math.round(num(r.GrBldgArea)),
-    ...(Object.fromEntries(Object.entries(optional).filter(([, v]) => v !== undefined)) as typeof optional),
+    ...defined(optional),
     retrievedAt,
   }
-  const isOfficeRetail = ['office', 'retail', 'commercial-untyped'].includes(group)
-  const osmTyping = !isOfficeRetail ? undefined : !lot ? 'not-in-snapshot' : group !== 'commercial-untyped' ? 'typed' : lot.osm.office + lot.osm.retail ? 'no-majority' : 'no-tags'
-  return { sale, signals, cityCode: cityCodes.get(`${parcelId}@${saleDate}`), osmTyping, sellerFound }
+  return { sale, signals, cityCode: cityCodes.get(id), assessed2026: values2026.get(parcelId), sellerFound }
 })
 
-const latest = new Map([...parcels].map(([id, r]) => [id, { saleDate: saleDay(r.SaleDate), price: num(r.SalePrice), address: text(r.ParcAddress) || `Parcel ${id}` }]))
-const previous = existsSync(OUT) ? (JSON.parse(readFileSync(OUT, 'utf8')) as CompsSnapshot).sales : []
-const { sales, review, coverage } = buildComps({ candidates, reviews: COMP_REVIEWS, previous, latest })
+// Valid sales on the city's 2024 list that the parcel layer no longer shows as commercial, on the list's own figures.
+const inLayer = new Set(candidates.map((c) => c.sale.id))
+const fromList = new Map<string, Candidate>()
+for (const r of validRows) {
+  const id = listId(r)
+  const useCode = text(r.Primary_LUC).split(' - ')[0]
+  const lot = lots.get(text(r.PIN))
+  const typed = compGroup(useCode, lot?.osm, buildingTypes.get(id))
+  if (!typed || cityCodes.get(id) !== 'valid' || inLayer.has(id) || !listDay(r).startsWith(CITY_LIST_YEAR)) continue
+  const now = parcels.get(text(r.PROPID))
+  // The list's deed columns come from the parcel record, so they are this sale's only when the dates agree.
+  const deedIsThisSale = r.SaleDate ? isoDay(Number(r.SaleDate)) === listDay(r) : false
+  fromList.set(id, {
+    sale: {
+      id,
+      parcelId: text(r.PROPID),
+      pin: text(r.PIN),
+      address: addressOf(r),
+      ...typed,
+      origin: 'city-2024-list',
+      useCode,
+      saleDate: listDay(r),
+      price: num(r.Sale_Price),
+      grossSF: Math.round(num(r.GrBldgArea)),
+      ...defined({
+        unit: text(r.UnitNum) || undefined,
+        units: unitsOf(typed.group, r),
+        yearBuilt: builtIn(r),
+        book: (deedIsThisSale && text(r.LastBook)) || undefined,
+        page: (deedIsThisSale && text(r.LastPage)) || undefined,
+        neighborhood: lot?.neighborhood,
+        point: roundPoint(lot?.point),
+      }),
+      retrievedAt,
+    },
+    signals: NO_SIGNALS,
+    cityCode: 'valid',
+    residentialNow: decodeLandUse(text(now?.MuniUseCode))?.category === 'residential',
+  })
+}
+
+const latest = new Map([...parcels].map(([id, r]) => [id, { saleDate: saleDay(r.SaleDate), price: num(r.SalePrice) }]))
+const deedOf = (r: Row) => defined({ book: text(r.LastBook) || undefined, page: text(r.LastPage) || undefined })
+const prices: RecordedPrice[] = [
+  ...[...parcels].map(([parcelId, r]) => ({ parcelId, address: addressOf(r), saleDate: saleDay(r.SaleDate), price: num(r.SalePrice), ...deedOf(r) })),
+  ...validRows.map((r) => ({
+    parcelId: text(r.PROPID),
+    address: addressOf(r),
+    saleDate: listDay(r),
+    price: num(r.Sale_Price),
+    ...(r.SaleDate && isoDay(Number(r.SaleDate)) === listDay(r) ? deedOf(r) : {}),
+  })),
+]
+const previous = existsSync(OUT) ? (JSON.parse(readFileSync(OUT, 'utf8')) as CompsSnapshot) : { sales: [], review: [] }
+const { sales, review, coverage } = buildComps({ candidates: [...candidates, ...fromList.values()], decisions: COMP_REVIEWS, previous, latest, prices })
 
 const edited = layerInfo.editingInfo?.dataLastEditDate
 const snapshot: CompsSnapshot = {
@@ -256,4 +346,7 @@ mkdirSync(resolve('public/data/comps'), { recursive: true })
 writeFileSync(OUT, json)
 writeFileSync(REPORT, report)
 console.log(`  seller found on an earlier roll for ${sellers.length} of ${priced.length} priced transfers`)
+const kept = new Set(sales.map((s) => s.id))
+const left = previous.sales.filter((s) => !kept.has(s.id)).length
+if (left) console.log(`  ${left} sales in the last snapshot are no longer comps: a decision, a rule or the city's record changed`)
 console.log(`\n${sales.length} comps, ${review.length} for review. Wrote public/data/comps/sales.json (${Math.round(Buffer.byteLength(json) / 1024)} KB) and docs/comps-coverage.md`)

@@ -3,6 +3,11 @@ import type { CompGroup, CompSale, GroupStats, MedianStat } from './types'
 /** With fewer sales than this, the sales are shown but no median. */
 export const MIN_FOR_MEDIAN = 5
 
+/** A median from fewer sales than this says so. */
+export const FEW_SALES = 10
+
+export const restsOnFew = (m: MedianStat) => m.median !== null && m.count < FEW_SALES
+
 export const COMP_GROUPS: { id: CompGroup; label: string }[] = [
   { id: 'multifamily', label: 'Multifamily' },
   { id: 'mixed-use', label: 'Mixed use' },

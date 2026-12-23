@@ -9,100 +9,117 @@ Recorded sales of commercial property since 2023-01-01. The city has not reviewe
 | | Sales |
 |---|---:|
 | Commercial transfers since 2023-01-01, latest per parcel | 722 |
-| Excluded. Price under $10,000 (nearly all $0) | 351 |
-| Excluded. City's 2024 code: multi-parcel sale | 10 |
-| Excluded. City's 2024 code: outlier | 1 |
-| Excluded. Our rule: likely part of a multi-property sale | 71 |
-| Excluded. Our rule: buyer and seller share a surname | 2 |
-| Excluded. No building SF in the city record | 1 |
-| Needs review (listed below, in no median) | 25 |
-| **Comps** | **261** |
+| Excluded. Price under $10,000 (nearly all $0) | −351 |
+| Excluded. City's 2024 code: multi-parcel sale | −10 |
+| Excluded. City's 2024 code: outlier | −1 |
+| Excluded. Our rule: likely part of a multi-property sale | −71 |
+| Excluded. Our rule: buyer and seller share a surname | −2 |
+| Excluded. No building SF in the city record | −1 |
+| Excluded. Rejected by the analyst | −11 |
+| Added. Valid 2024 sales on the city's list that the parcel layer no longer shows as commercial | +22 |
+| Excluded from those. City now records it as a house of 5 units or fewer | −2 |
+| Needs review: 14 on hold, 10 not decided (listed below, in no median) | −24 |
+| **Comps** | **271** |
 
 Multi-property checks flag 90 priced transfers: 89 where the buyer owns another lot on the same plat, 0 where another parcel has the same deed book and page, and 1 where the buyer owns an adjoining lot on a different plat. One sale can trip more than one. Caught only by the last two checks: 1.
 
 ## Against the city's 2024 codes
 
-The assessor published validity codes for 2024 only. Where a sale has one, it overrides our rules both ways.
+The assessor published validity codes for 2024 only. Where a sale has one, it overrides our rules both ways, except that a price and date shared with another parcel goes to review.
 
 - **Restored:** 9 of the 53 sales the city codes valid would have been left out by our rules (multi-property 8, lender buyer 1).
 - **Multi-parcel:** our rules caught 10 of the 10 the city codes multi-parcel.
+- **Added:** 15 of 22 valid sales the parcel layer no longer shows as commercial, with the 2024 list's own price, date and building SF. 5 went to review as possible duplicates.
 - **Not on the city's list:** 14 of the 58 2024 sales that pass our rules (24%). They are labeled "Not on the city's 2024 list" and left out of every median. **Other years have no city list to check against, so a similar share of their "Passed our checks" sales may not be valid market sales.**
 
 ## Medians by type
 
-Price per SF of gross building area, using the city's current building size: not rentable SF, and not necessarily the size when it sold. The number of sales is in parentheses. With fewer than 5 sales there is no median. "Combined" is city-verified, passed our checks and approved.
+Price per SF of gross building area, using the city's current building size (its 2024 size for sales added from the list): not rentable SF, and not necessarily the size when it sold. The number of sales is in parentheses, with "few" under 10. With fewer than 5 sales there is no median. "Combined" is city-verified, passed our checks and approved.
 
-| Type | Listed | City-verified $/gross SF | Combined $/gross SF | Not in medians |
+| Type | Listed | City-verified $/gross SF | Combined $/gross SF | Listed, not in medians |
 |---|---:|---:|---:|---:|
-| Multifamily | 57 | $157 (16) | $140 (53) | 4 |
-| Mixed use | 58 | $142 (11) | $154 (58) | 0 |
-| Industrial | 10 | – (2) | $54 (10) | 0 |
-| Retail | 22 | $182 (5) | $240 (21) | 1 |
-| Office | 5 | – (1) | – (4) | 1 |
-| Commercial, type not recorded | 109 | $135 (18) | $148 (101) | 8 |
+| Multifamily | 57 | $147 (16) | $137 (53) | 4 |
+| Mixed use | 61 | $142 (15) | $155 (61) | 0 |
+| Industrial | 14 | $39 (6, few) | $49 (14) | 0 |
+| Retail | 30 | $182 (13) | $240 (29) | 1 |
+| Office | 12 | $97 (8, few) | $104 (11) | 1 |
+| Commercial, type not recorded | 97 | $125 (6, few) | $150 (89) | 8 |
 
-Multifamily per unit: $164,083/unit (16) city-verified, $155,000/unit (53) combined.
+Multifamily per unit: $151,250/unit (16) city-verified, $150,000/unit (53) combined.
 
 ## By year
 
 | Year | City-verified | Passed our checks | Not on the city's 2024 list | Approved after review | Total |
 |---|---:|---:|---:|---:|---:|
-| 2023 | 0 | 56 | 0 | 0 | 56 |
-| 2024 | 53 | 0 | 14 | 0 | 67 |
-| 2025 | 0 | 65 | 0 | 0 | 65 |
-| 2026 | 0 | 73 | 0 | 0 | 73 |
+| 2023 | 0 | 54 | 0 | 0 | 54 |
+| 2024 | 64 | 0 | 14 | 0 | 78 |
+| 2025 | 0 | 63 | 0 | 1 | 64 |
+| 2026 | 0 | 73 | 0 | 2 | 75 |
 
 ## Office, retail or not recorded
 
-The city's use codes don't separate office from retail, so the type comes from the OpenStreetMap tags in the citywide snapshot: 27 sales typed, 105 with no office or shop tag, 1 with no clear majority and 3 not in the snapshot. The last three are in their own group and in no office or retail median.
+The city's use codes don't separate office from retail. 27 comps are typed from the OpenStreetMap tags in the citywide snapshot, 15 more from the building type on the city's 2024 list, and 97 have neither, or a type that could be either (such as a service shop or garage). Those are in their own group and in no office or retail median.
 
-11 of the office and retail comps are condo units typed from tags anywhere on their lot, which may belong to another unit.
-
-## Same price and date as another parcel
-
-These are still listed and counted, but one price may cover both properties, which would overstate the price per SF. Round prices can match by chance.
-
-| Address | Sale date | Price | Label | Same price and date |
-|---|---|---:|---|---|
-| 80 Veazie St | 2024-03-25 | $498,970 | City-verified | 288 Manton Ave |
-| 113 Broadway St | 2025-09-05 | $600,000 | Passed our checks | 48 North Court St Unit 2 |
-| 110 Dean St | 2024-01-29 | $2,750,000 | City-verified | 128 Dean St |
-| 128 Dean St | 2024-01-29 | $2,750,000 | City-verified | 110 Dean St |
-| 334 Elmwood Ave | 2023-06-16 | $400,000 | Passed our checks | 95 Colfax St |
-| 2-6 Pontiac Ave | 2023-12-19 | $500,000 | Passed our checks | 122 Baxter St |
-| 375 Smith St | 2025-07-11 | $500,000 | Passed our checks | 146 Smart St |
+11 of them are condo units typed from tags anywhere on their lot, which may belong to another unit.
 
 ## Needs review
 
-Price below 0.5x or above 3x the current assessed value, or no assessed value to compare with. None is in a list or a median until approved in `src/data/compReviews.ts`.
+Price below 0.5x or above 3x the current assessed value, no assessed value, or the same price and date as another parcel. None is in a list or a median until approved in `src/data/compReviews.ts`. The 2026 tax roll is a reference only.
 
-| Address | Sale date | Price | Gross SF | $/gross SF | Price ÷ assessed | Why | Deed | Id |
-|---|---|---:|---:|---:|---:|---|---|---|
-| 612 Hartford Ave | 2025-01-13 | $1,800,000 | 3,395 | $530 | 3.82x | Above 3x | 14326/204 | `115-0286-0000@2025-01-13` |
-| 217 Angell St | 2024-10-22 | $4,863,773 | 13,080 | $372 | 3.99x | Above 3x | 14261/1 | `013-0320-0000@2024-10-22` |
-| 1101 Hope St | 2026-06-15 | $1,100,000 | 1,388 | $793 | 4.23x | Above 3x | 14753/312 | `092-0150-0000@2026-06-15` |
-| 531 Smith St | 2026-09-01 | $2,150,000 | 8,192 | $262 | 4.97x | Above 3x | 14825/277 | `069-0015-0000@2026-09-01` |
-| 306 Broadway St | 2025-06-24 | $2,400,000 | 3,153 | $761 | 5.07x | Above 3x | 14452/116 | `028-0118-0000@2025-06-24` |
-| 262 Charles St | 2026-07-30 | $2,500,000 | 6,026 | $415 | 5.70x | Above 3x | 14797/193 | `002-0623-0000@2026-07-30` |
-| 140 Courtland St | 2026-10-16 | $3,425,000 | 5,503 | $622 | 6.66x | Above 3x | 14863/132 | `032-0388-0000@2026-10-16` |
-| 121 Lubec St | 2023-09-18 | $21,200,000 | 9,118 | $2,325 | 38.62x | Above 3x | 13965/330 | `079-0701-0000@2023-09-18` |
-| 658-660 Hartford Ave | 2023-09-29 | $10,600 | 1,671 | $6 | 0.03x | Below 0.5x | 13976/330 | `115-0636-0000@2023-09-29` |
-| 301 Friendship St | 2024-12-30 | $25,000 | 8,909 | $3 | 0.04x | Below 0.5x | 14317/212 | `024-0680-0000@2024-12-30` |
-| 355 Dexter St | 2023-10-03 | $20,000 | 9,492 | $2 | 0.05x | Below 0.5x | 13979/154 | `031-0368-0000@2023-10-03` |
-| 65 George M. Cohan Blvd | 2024-12-20 | $115,275 | 72,730 | $2 | 0.13x | Below 0.5x | 14309/209 | `018-0360-0000@2024-12-20` |
-| 456 Branch Ave | 2023-11-17 | $165,000 | 12,623 | $13 | 0.15x | Below 0.5x | 14009/138 | `076-0536-0000@2023-11-17` |
-| 125 Knight St | 2026-06-16 | $112,266 | 7,748 | $14 | 0.16x | Below 0.5x | 14754/214 | `033-0040-0000@2026-06-16` |
-| 308 Manton Ave | 2024-07-18 | $200,000 | 8,956 | $22 | 0.28x | Below 0.5x | 14182/20 | `063-0499-0000@2024-07-18` |
-| 185 Camp St | 2023-02-10 | $155,000 | 4,511 | $34 | 0.31x | Below 0.5x | 13803/1 | `006-0515-0000@2023-02-10` |
-| 11 Higgins Ave | 2025-07-18 | $335,000 | 8,269 | $41 | 0.32x | Below 0.5x | 14473/129 | `082-0268-0000@2025-07-18` |
-| 338 Allens Ave | 2023-03-24 | $2,700,000 | 21,347 | $126 | 0.42x | Below 0.5x | 13828/285 | `047-0368-0000@2023-03-24` |
-| 16 Borinquen St | 2024-03-04 | $200,000 | 13,955 | $14 | 0.49x | Below 0.5x | 14076/53 | `046-0218-0000@2024-03-04` |
-| 291 Westminster St | 2026-09-17 | $12,500,000 | 65,160 | $192 | – | No assessed value | 14839/50 | `025-0346-0000@2026-09-17` |
-| 945 Westminster St | 2024-08-30 | $540,000 | 30,803 | $18 | – | No assessed value | 14219/126 | `029-0569-0000@2024-08-30` |
-| 498 Washington St | 2026-04-03 | $980,000 | 4,764 | $206 | – | No assessed value | 14690/73 | `029-0571-0000@2026-04-03` |
-| 913-927 Eddy St | 2025-12-15 | $650,000 | 3,398 | $191 | – | No assessed value | 14605/246 | `047-0854-0000@2025-12-15` |
-| 290 Public St | 2026-09-20 | $725,000 | 9,887 | $73 | – | No assessed value | 14234/316 | `048-1200-0000@2026-09-20` |
-| 50 Common St | 2026-08-26 | $1,250,000 | 7,307 | $171 | – | No assessed value | 14820/16 | `068-0861-0000@2026-08-26` |
+### Not decided (10)
+
+| Address | Sale date | Price | Gross SF | $/gross SF | ÷ assessed | ÷ 2026 roll | Deed | Why |
+|---|---|---:|---:|---:|---:|---:|---|---|
+| 929 Westminster St | 2024-08-30 | $540,000 | 7,536 | $72 | – | – | 14219/126 | Same price and date as another parcel: 945 Westminster St, deed 14219/126 (the same deed) |
+| 20 Homestead Ave | 2024-04-04 | $550,000 | 5,328 | $103 | – | – | – | Same price and date as another parcel: 19 Homestead Ave, deed 14097/249; 28 Homestead Ave, deed – |
+| 716 Atwells Ave | 2024-08-05 | $400,000 | 2,098 | $191 | – | – | – | Same price and date as another parcel: 9 Camden Ave, deed 14200/147; 17 Camden Ave, deed –; 15 Camden Ave, deed – |
+| 787 Admiral St | 2024-07-15 | $1,700,000 | 11,034 | $154 | – | – | – | Same price and date as another parcel: 777 Admiral St, deed 14179/27 |
+| 217 Plainfield St | 2024-10-21 | $610,000 | 3,338 | $183 | – | – | 14258/292 | Same price and date as another parcel: 217-223 Plainfield St, deed 14258/292 (the same deed) |
+| 113 Broadway St | 2025-09-05 | $600,000 | 11,002 | $55 | 1.02x | 1.02x | 14517/336 | Same price and date as another parcel: 48 North Court St Unit 2, deed 14517/168 |
+| 334 Elmwood Ave | 2023-06-16 | $400,000 | 7,068 | $57 | 1.06x | 1.06x | 13896/119 | Same price and date as another parcel: 95 Colfax St, deed 13896/280 |
+| 2-6 Pontiac Ave | 2023-12-19 | $500,000 | 4,143 | $121 | 1.11x | 1.11x | 14032/200 | Same price and date as another parcel: 122 Baxter St, deed 14032/173 |
+| 57 Russo St | 2024-06-12 | $642,500 | 4,596 | $140 | 1.16x | 1.16x | 14150/191 | Same price and date as another parcel: 55 Russo St, deed – |
+| 375 Smith St | 2025-07-11 | $500,000 | 4,128 | $121 | 1.58x | 1.42x | 14467/270 | Same price and date as another parcel: 146 Smart St, deed 14466/337 |
+
+### On hold (14)
+
+| Address | Sale date | Price | Gross SF | $/gross SF | ÷ assessed | ÷ 2026 roll | Deed | Why |
+|---|---|---:|---:|---:|---:|---:|---|---|
+| 612 Hartford Ave | 2025-01-13 | $1,800,000 | 3,395 | $530 | 3.82x | 3.82x | 14326/204 | Above 3x. Waiting for a check of the deed |
+| 1101 Hope St | 2026-06-15 | $1,100,000 | 1,388 | $793 | 4.23x | 4.23x | 14753/312 | Above 3x. Waiting for a check of the deed |
+| 531 Smith St | 2026-09-01 | $2,150,000 | 8,192 | $262 | 4.97x | 2.55x | 14825/277 | Above 3x. Waiting for a check of the deed |
+| 306 Broadway St | 2025-06-24 | $2,400,000 | 3,153 | $761 | 5.07x | 5.07x | 14452/116 | Above 3x. Waiting for a check of the deed |
+| 262 Charles St | 2026-07-30 | $2,500,000 | 6,026 | $415 | 5.70x | 5.70x | 14797/193 | Above 3x. Waiting for a check of the deed |
+| 140 Courtland St | 2026-10-16 | $3,425,000 | 5,503 | $622 | 6.66x | 6.66x | 14863/132 | Above 3x. Waiting for a check of the deed |
+| 185 Camp St | 2023-02-10 | $155,000 | 4,511 | $34 | 0.31x | 0.31x | 13803/1 | Below 0.5x. Waiting for a check of the deed |
+| 11 Higgins Ave | 2025-07-18 | $335,000 | 8,269 | $41 | 0.32x | 0.32x | 14473/129 | Below 0.5x. Waiting for a check of the deed |
+| 338 Allens Ave | 2023-03-24 | $2,700,000 | 21,347 | $126 | 0.42x | 0.42x | 13828/285 | Below 0.5x. Waiting for a check of the deed |
+| 290 Public St | 2026-09-20 | $725,000 | 9,887 | $73 | – | – | 14234/316 | No assessed value. Waiting for a check of the deed. Its deed book dates from September 2024, so the sale year may be wrong. Not on the 2026 roll under this lot; 1.21x former lot 048-0939 at the same address |
+| 50 Common St | 2026-08-26 | $1,250,000 | 7,307 | $171 | – | – | 14820/16 | No assessed value. Not on the 2026 roll under this lot. 1.70x former lot 068-0708 at the same address, which may not cover the same land |
+| 110 Dean St | 2024-01-29 | $2,750,000 | 10,284 | $267 | 1.07x | 1.07x | 14055/248 | Same price and date as another parcel: 128 Dean St, deed 14055/250. Waiting for a check of the deed: one price may cover 110 and 128 Dean St |
+| 80 Veazie St | 2024-03-25 | $498,970 | 4,278 | $117 | 1.09x | 1.09x | 14088/188 | Same price and date as another parcel: 288 Manton Ave, deed 14088/258; 290 Manton Ave, deed –. Waiting for a check of the deed: same price and date as 288 Manton Ave, which the city codes multi-parcel |
+| 128 Dean St | 2024-01-29 | $2,750,000 | 11,832 | $232 | 1.17x | 1.18x | 14055/250 | Same price and date as another parcel: 110 Dean St, deed 14055/248. Waiting for a check of the deed: one price may cover 110 and 128 Dean St |
+
+## Decisions on file
+
+Approved and rejected sales. A refresh reads these before any rule, so it never undoes one.
+
+| Address | Sale date | Price | ÷ assessed | ÷ 2026 roll | Deed | Decision | Reason |
+|---|---|---:|---:|---:|---|---|---|
+| 498 Washington St | 2026-04-03 | $980,000 | – | 2.01x | 14690/73 | Approved 2026-12-22 | 2.01x the 2026 roll’s $487,800 |
+| 913-927 Eddy St | 2025-12-15 | $650,000 | – | 1.50x | 14605/246 | Approved 2026-12-22 | 1.50x the 2026 roll’s $433,100 |
+| 291 Westminster St | 2026-09-17 | $12,500,000 | – | 1.47x | 14839/50 | Approved 2026-12-22 | 1.47x the 2026 roll’s $8,513,500, listed for the same lot as 025-0346-REVO |
+| 658-660 Hartford Ave | 2023-09-29 | $10,600 | 0.03x | 0.03x | 13976/330 | Rejected 2026-12-22 | Price is 0.03x assessed value |
+| 301 Friendship St | 2024-12-30 | $25,000 | 0.04x | 0.04x | 14317/212 | Rejected 2026-12-22 | Price is 0.04x assessed value |
+| 355 Dexter St | 2023-10-03 | $20,000 | 0.05x | 0.05x | 13979/154 | Rejected 2026-12-22 | Price is 0.05x assessed value |
+| 65 George M. Cohan Blvd | 2024-12-20 | $115,275 | 0.13x | 0.01x | 14309/209 | Rejected 2026-12-22 | Price is 0.13x assessed value, and that value is land only |
+| 456 Branch Ave | 2023-11-17 | $165,000 | 0.15x | 0.07x | 14009/138 | Rejected 2026-12-22 | Price is 0.15x assessed value |
+| 125 Knight St | 2026-06-16 | $112,266 | 0.16x | 0.16x | 14754/214 | Rejected 2026-12-22 | Price is 0.16x assessed value |
+| 217 Angell St | 2024-10-22 | $4,863,773 | 3.99x | 3.99x | 14261/1 | Rejected 2026-12-22 | Price is 3.99x assessed value, and the 2026 roll has it as vacant land |
+| 308 Manton Ave | 2024-07-18 | $200,000 | 0.28x | 0.28x | 14182/20 | Rejected 2026-12-22 | Price is 0.28x assessed value |
+| 16 Borinquen St | 2024-03-04 | $200,000 | 0.49x | 0.68x | 14076/53 | Rejected 2026-12-22 | Price is 0.49x assessed value, and the 2026 roll has it as vacant land |
+| 945 Westminster St | 2024-08-30 | $540,000 | – | 0.22x | 14219/126 | Rejected 2026-12-22 | No assessed value in the parcel layer; 0.22x the 2026 roll |
+| 121 Lubec St | 2023-09-18 | $21,200,000 | 38.62x | 38.62x | 13965/330 | Rejected 2026-12-22 | Price is 38.62x assessed value |
 
 ## What this can miss
 
@@ -110,9 +127,9 @@ Price below 0.5x or above 3x the current assessed value, or no assessed value to
 - Related companies with different names look like strangers. The surname check needs a person on one side.
 - The surname check could not run on 67 of the 371 priced transfers: no earlier tax roll shows a different owner.
 - A buyer who already owned a lot on the plat is flagged as a multi-property sale even when only one lot sold.
-- The parcel layer keeps only a parcel's latest transfer. Sales replaced before the first refresh are not here.
+- The parcel layer keeps only a parcel's latest transfer. Apart from the 2024 list, sales replaced before the first refresh are not here.
 - Building area and assessed value are current, not as of the sale. A later renovation or addition skews both.
-- Cap rates are not published by these sources, so none is shown.
+- Public sale records include no income, so no cap rate is shown.
 
 ## Sources
 
