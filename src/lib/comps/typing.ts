@@ -10,13 +10,16 @@ import type { CompGroup, TypeSource } from './types'
  * 2. the building type in its January 2023 parcel file
  * 3. its use code, which doesn't separate office from retail
  *
- * A sale whose use code or size has changed materially since 2023 is left
- * untyped. OpenStreetMap tags are not used: of the 20 comps they typed that the
+ * When the use code or size has changed materially since 2023, the 2023 file may
+ * describe another building, so the current use code decides. OpenStreetMap tags are not used: of the 20 comps they typed that the
  * city's records could check, 5 were wrong.
  */
 
-/** Size change that makes the 2023 file another building's record. */
+/** Size change that makes the 2023 file another building's record, and a price per current SF unreliable. */
 export const MATERIAL_SF_CHANGE = 0.1
+
+/** Whether a building's size has changed 10% or more; one with no size in 2023 has been built since. */
+export const sizeChanged = (in2023: SF, now: SF) => now > 0 && (!(in2023 > 0) || Math.abs(now / in2023 - 1) >= MATERIAL_SF_CHANGE - 1e-9)
 
 type Named = Exclude<CompGroup, 'commercial-untyped'>
 
@@ -111,7 +114,7 @@ export function useCodeGroup(useCode: string | undefined): CompGroup | undefined
 export function changedSince2023(filed: Filed2023, now: { useCode: string; grossSF: SF }): TypeSource['changed'] {
   const [before, after] = [decodeLandUse(filed.useCode), decodeLandUse(now.useCode)]
   const use = before && after && before.code !== '83' && before.category !== after.category
-  const size = now.grossSF > 0 && (!(filed.grossSF > 0) || Math.abs(now.grossSF / filed.grossSF - 1) >= MATERIAL_SF_CHANGE - 1e-9)
+  const size = sizeChanged(filed.grossSF, now.grossSF)
   if (!use && !size) return undefined
   return { ...(use ? { useCode: filed.useCode } : {}), ...(size ? { grossSF: Math.round(filed.grossSF) } : {}) }
 }
@@ -131,7 +134,7 @@ export function typeSale(sale: {
   const { listed, filed } = sale
   // The list describes its own sale; any other sale may have come after a change.
   const changed = filed && !listed?.thisSale ? changedSince2023(filed, sale) : undefined
-  if (changed) return { group: 'commercial-untyped', typedBy: { from: 'city-2023-file', year: 2023, ...(filed?.type ? { building: filed.type } : {}), changed } }
+  if (changed) return { group: byUse, typedBy: { from: 'use-code', year: sale.useCodeYear, ...(filed?.type ? { building: filed.type } : {}), changed } }
 
   const record: TypeSource | undefined = listed
     ? { from: 'city-2024-list', year: 2024, building: listed.type }
@@ -152,16 +155,12 @@ export const TYPE_SOURCES: Record<TypeSource['from'], string> = {
 }
 
 /** What typed a sale, with its source and year: "Store (city’s 2023 parcel file)". */
-export function typeNote(sale: { useCode: string; grossSF: SF; typedBy: TypeSource }): string {
-  const { typedBy: t, useCode, grossSF } = sale
+export function typeNote({ typedBy: t, useCode }: { useCode: string; typedBy: TypeSource }): string {
+  const label = (code: string) => decodeLandUse(code)?.label ?? code
   if (t.changed) {
-    const label = (code: string) => decodeLandUse(code)?.label ?? code
-    const parts = [
-      t.changed.useCode && `${label(t.changed.useCode)} → ${label(useCode)}`,
-      t.changed.grossSF !== undefined && `${fmt.int(t.changed.grossSF)} → ${fmt.int(grossSF)} SF`,
-    ]
-    return `Untyped, changed since the ${TYPE_SOURCES['city-2023-file']}: ${parts.filter(Boolean).join(', ')}`
+    const was = [t.changed.useCode && label(t.changed.useCode), t.changed.grossSF !== undefined && (t.changed.grossSF ? `${fmt.int(t.changed.grossSF)} SF` : 'no building')]
+    return `City use code, current: ${label(useCode)}. Changed since 2023: was ${was.filter(Boolean).join(', ')}`
   }
-  if (t.from === 'use-code') return `${decodeLandUse(useCode)?.label ?? useCode} (${TYPE_SOURCES[t.from]}, ${t.year})`
+  if (t.from === 'use-code') return `${label(useCode)} (${TYPE_SOURCES[t.from]}, ${t.year})`
   return `${buildingName(t.building ?? '')} (${TYPE_SOURCES[t.from]})`
 }

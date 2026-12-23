@@ -1,6 +1,6 @@
 import type { ISODate } from '../../types'
 import { classifySale, CITY_LIST_YEAR, decisionFor, keepHistory, NOMINAL_PRICE, ourRules, saleRatio, type CityCode, type ExcludeReason, type SaleSignals } from './rules'
-import { COMP_GROUPS, groupStats } from './stats'
+import { COMP_GROUPS, countsInMedian, groupStats } from './stats'
 import { buildingGroup } from './typing'
 import type { CompsCoverage, TypingOutcome } from './report'
 import type { CompReview, CompSale, PriceTwin, ReviewSale } from './types'
@@ -14,6 +14,8 @@ export interface Candidate {
   residentialNow?: boolean
   /** Assessed value on the 2026 tax roll, for reference. */
   assessed2026?: number
+  /** Whether the January 2023 file has the parcel, to compare its use and size with. */
+  on2023File?: boolean
   /** Whether an earlier tax roll names a different owner, so the surname check could run. */
   sellerFound?: boolean
 }
@@ -99,7 +101,7 @@ export function buildComps(input: {
   const multi = inListYear.filter((r) => r.cityCode === 'multi-parcel')
   /** What settled a sale's group, or why nothing did. */
   const typing = ({ group, typedBy: t }: CompSale): TypingOutcome =>
-    t.changed ? 'changed' : group !== 'commercial-untyped' ? t.from : t.building && !buildingGroup(t.building) ? 'other-use' : 'no-type'
+    t.changed ? (group === 'commercial-untyped' ? 'changed' : 'use-code-changed') : group !== 'commercial-untyped' ? t.from : t.building && !buildingGroup(t.building) ? 'other-use' : 'no-type'
   const seen = [...results.map((r) => ({ ...r.sale, ratio: ratioOf(r.sale), ratio2026: ratio2026Of(r) })), ...input.previous.sales, ...input.previous.review]
   const excludedFrom = (rs: typeof results) => count(rs.flatMap((r): ExcludeReason[] => (r.outcome.status === 'excluded' ? [r.outcome.reason] : [])))
 
@@ -137,8 +139,16 @@ export function buildComps(input: {
       by: count(sales.map(typing)),
       unitsWithoutType: sales.filter((s) => s.unit && typing(s) === 'no-type').length,
       changed: [...sales, ...review].flatMap((s) =>
-        s.typedBy.changed ? [defined({ address: s.address, unit: s.unit, saleDate: s.saleDate, useCode: s.useCode, grossSF: s.grossSF, typedBy: s.typedBy, onHold: 'reason' in s ? true : undefined })] : [],
+        s.typedBy.changed ? [defined({ address: s.address, unit: s.unit, saleDate: s.saleDate, group: s.group, useCode: s.useCode, grossSF: s.grossSF, typedBy: s.typedBy, onHold: 'reason' in s ? true : undefined })] : [],
       ),
+    },
+    size: {
+      changed: [...sales, ...review].flatMap((s) =>
+        s.sizeChange
+          ? [defined({ address: s.address, unit: s.unit, saleDate: s.saleDate, group: s.group, grossSF: s.grossSF, sizeChange: s.sizeChange, onHold: 'reason' in s ? true : undefined, notOnList: 'check' in s && !countsInMedian(s) ? true : undefined })]
+          : [],
+      ),
+      notOn2023File: results.filter((r) => r.outcome.status === 'kept' && !r.on2023File).length,
     },
     decisions: decisions.map((d) => {
       const sale = seen.find((s) => decisionFor(s, [d]))

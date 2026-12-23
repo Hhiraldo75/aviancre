@@ -66,17 +66,18 @@ describe('buildComps', () => {
   it('counts what typed each comp, and lists the ones changed since 2023', () => {
     const typed = (id: string, day: string, over: Partial<CompSale>) => candidate(id, day, over)
     const untyped = { group: 'commercial-untyped' as const }
-    const changed = { from: 'city-2023-file' as const, year: 2023, building: '17 - Store', changed: { grossSF: 400 } }
+    const changed = { from: 'use-code' as const, year: 2025, building: '17 - Store', changed: { grossSF: 400 } }
     const { coverage } = build([
       typed('a', '2025-01-01', {}),
       typed('b', '2025-01-02', { ...untyped, typedBy: changed }),
       typed('c', '2025-01-03', { ...untyped, typedBy: { from: 'city-2024-list', year: 2024, building: '24 - Parking Gara' } }),
       typed('d', '2025-01-04', { ...untyped, unit: '2A', typedBy: { from: 'use-code', year: 2025 } }),
       typed('e', '2025-01-05', { price: 0, ...untyped, typedBy: changed }),
+      typed('f', '2025-01-06', { group: 'mixed-use', typedBy: changed }),
     ])
-    expect(coverage.typing.by).toEqual({ 'city-2023-file': 1, changed: 1, 'other-use': 1, 'no-type': 1 })
+    expect(coverage.typing.by).toEqual({ 'city-2023-file': 1, 'use-code-changed': 1, changed: 1, 'other-use': 1, 'no-type': 1 })
     expect(coverage.typing.unitsWithoutType).toBe(1)
-    expect(coverage.typing.changed.map((s) => s.address)).toEqual(['b Example St'])
+    expect(coverage.typing.changed.map((s) => s.address)).toEqual(['f Example St', 'b Example St'])
   })
 
   it('doesn’t take one parcel recorded in both city layers for two', () => {

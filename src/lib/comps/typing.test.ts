@@ -52,9 +52,10 @@ describe('a material change since 2023', () => {
     expect([size(5_000, 5_499), size(5_000, 5_500), size(5_000, 4_500), size(5_000, 4_501), size(0, 3_160)]).toEqual([undefined, { grossSF: 5_000 }, { grossSF: 5_000 }, undefined, { grossSF: 0 }])
   })
 
-  it('leaves the sale untyped, whatever the use code now says', () => {
+  it('sets the 2023 type aside, so the current use code decides', () => {
     const typed = type({ useCode: '03-610', grossSF: 8_192, filed: { ...store, grossSF: 2_378 } })
-    expect(typed).toEqual({ group: 'commercial-untyped', typedBy: { from: 'city-2023-file', year: 2023, building: '17 - Store', changed: { useCode: '06', grossSF: 2_378 } } })
+    expect(typed).toEqual({ group: 'multifamily', typedBy: { from: 'use-code', year: 2025, building: '17 - Store', changed: { useCode: '06', grossSF: 2_378 } } })
+    expect(type({ useCode: '06', grossSF: 8_192, filed: { ...store, grossSF: 2_378 } })?.group).toBe('commercial-untyped')
   })
 
   it('doesn’t undo the 2024 list’s type for its own sale, only for another sale of the parcel', () => {
@@ -82,12 +83,13 @@ describe('the city’s building types', () => {
 
 describe('the type note', () => {
   it('always gives the source and year', () => {
-    const note = (typedBy: Parameters<typeof typeNote>[0]['typedBy'], useCode = '06') => typeNote({ useCode, grossSF: 8_192, typedBy })
+    const note = (typedBy: Parameters<typeof typeNote>[0]['typedBy'], useCode = '06') => typeNote({ useCode, typedBy })
     expect(note({ from: 'city-2024-list', year: 2024, building: '17 - Store' })).toBe('Store (city’s 2024 list)')
     expect(note({ from: 'city-2023-file', year: 2023, building: '24 - Parking Gara' })).toBe('Parking garage (city’s 2023 parcel file)')
     expect(note({ from: 'use-code', year: 2025 }, '03-610')).toBe('Apartments, 6–10 units (city use code, 2025)')
-    expect(note({ from: 'city-2023-file', year: 2023, building: '17 - Store', changed: { useCode: '06', grossSF: 2_378 } }, '03-610')).toBe(
-      'Untyped, changed since the city’s 2023 parcel file: Commercial (class II) → Apartments, 6–10 units, 2,378 → 8,192 SF',
+    expect(note({ from: 'use-code', year: 2025, building: '17 - Store', changed: { useCode: '06', grossSF: 2_378 } }, '03-610')).toBe(
+      'City use code, current: Apartments, 6–10 units. Changed since 2023: was Commercial (class II), 2,378 SF',
     )
+    expect(note({ from: 'use-code', year: 2025, changed: { useCode: '14', grossSF: 0 } })).toBe('City use code, current: Commercial (class II). Changed since 2023: was Commercial/industrial vacant land, no building')
   })
 })

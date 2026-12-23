@@ -38,7 +38,9 @@ function Row({ row }: { row: CompRow }) {
           {sale.unit ? ` · unit ${sale.unit}` : ''}
         </td>
         <td className="pt-1.5 pr-2 text-right tabular-nums">{fmt.money(sale.price)}</td>
-        <td className="pt-1.5 text-right tabular-nums">{fmt.usd(row.perSF)}</td>
+        <td className="pt-1.5 text-right tabular-nums">
+          <span className={row.sizeNote?.inMedians === false ? 'text-slate-500' : undefined}>{fmt.usd(row.perSF)}</span>
+        </td>
         <td className="pt-1.5 pl-2 text-right text-slate-500">—</td>
       </tr>
       <tr>
@@ -51,6 +53,9 @@ function Row({ row }: { row: CompRow }) {
             </Chip>
             <span className="text-slate-500">{row.source}</span>
           </div>
+          {row.sizeNote && (
+            <div className="mt-1">{row.sizeNote.inMedians ? <span className="text-slate-500">{row.sizeNote.text}</span> : <Chip tone="amber">{row.sizeNote.text}</Chip>}</div>
+          )}
           <div className="mt-1 text-slate-500">Type: {row.typeNote}</div>
         </td>
       </tr>
@@ -139,15 +144,15 @@ export default function SaleCompsCard({ property: p }: { property: Property }) {
         <Note>
           Sales from Jan 1, 2023 to {fmt.date(asOf < meta.retrievedAt ? asOf : meta.retrievedAt)}. “City-verified” sales are 2024 only, the one year the assessor
           published validity codes. “Combined” adds sales that passed our checks or were approved after review. Price per SF uses the city’s gross building area,
-          not rentable SF. {NO_CAP_RATES}
+          not rentable SF; sales whose building size changed since 2023 are listed but left out of the $/SF medians. {NO_CAP_RATES}
         </Note>
         {credit}
       </Card>
       {untyped && (
         <Card title={`Sale comps · ${untyped.label}`} aside={badge}>
           <p className="mb-3 text-[10px] leading-snug text-slate-400">
-            The city’s records don’t settle a type for these, give another use such as a garage or hotel, or show a different use or size than in 2023. They are not in
-            the {p.assetType} list or medians above.
+            The city’s records don’t settle a type for these, give another use such as a garage or hotel, or changed since 2023. They are not in the {p.assetType} list or
+            medians above.
           </p>
           <Section key={p.id} section={untyped} />
           {credit}

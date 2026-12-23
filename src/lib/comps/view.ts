@@ -16,6 +16,8 @@ export interface CompRow {
   perUnit?: number
   label: string
   inMedians: boolean
+  /** Set when the building's size has changed since 2023. */
+  sizeNote?: { text: string; inMedians: boolean }
   /** What typed it, with its source and year: "Store (city’s 2023 parcel file)". */
   typeNote: string
   /** Where this record comes from: "City parcel layer · deed 14326/204". */
@@ -39,6 +41,13 @@ export const CHECK_NOTES: Record<CompCheck, string> = {
 
 export const NO_CAP_RATES = 'Public sale records don’t include income, so there is no cap rate to show.'
 
+/** Which size the price per SF uses when the building's has changed since 2023. */
+export function sizeNote({ sizeChange: c }: Pick<CompSale, 'sizeChange'>): CompRow['sizeNote'] {
+  if (!c) return undefined
+  if (c.used === 'list') return { text: `SF at the sale, from the city’s 2024 list; now ${fmt.sf(c.now)}`, inMedians: true }
+  return { text: 'Building size changed since 2023 · not in $/SF medians', inMedians: false }
+}
+
 function section(group: CompGroup, sales: CompSale[], submarket: SubmarketId | undefined): CompSection {
   const rows = sales
     .filter((s) => s.group === group)
@@ -53,6 +62,7 @@ function section(group: CompGroup, sales: CompSale[], submarket: SubmarketId | u
         ...(sale.units ? { perUnit: sale.price / sale.units } : {}),
         label: CHECK_LABELS[sale.check],
         inMedians: countsInMedian(sale),
+        sizeNote: sizeNote(sale),
         typeNote: typeNote(sale),
         source: sale.book && sale.page ? `${record} · deed ${sale.book}/${sale.page}` : record,
       }

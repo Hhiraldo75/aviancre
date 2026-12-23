@@ -27,6 +27,9 @@ export function medianStat(values: number[]): MedianStat {
 /** Sales that count toward the combined median: all but the 2024 sales the city's list leaves out. */
 export const countsInMedian = (s: CompSale) => s.check !== 'not-on-2024-list'
 
+/** Whether the building's size at the sale can be trusted: unchanged since 2023, or on the 2024 list. */
+export const sizeKnown = (s: CompSale) => s.sizeChange?.used !== 'now'
+
 export const pricePerSF = (s: Pick<CompSale, 'price' | 'grossSF'>) => s.price / s.grossSF
 
 export function groupStats(sales: CompSale[], group: CompGroup): GroupStats {
@@ -37,8 +40,9 @@ export function groupStats(sales: CompSale[], group: CompGroup): GroupStats {
   return {
     listed: listed.length,
     notOn2024List: listed.length - combined.length,
-    cityVerified: medianStat(verified.map(pricePerSF)),
-    combined: medianStat(combined.map(pricePerSF)),
+    sizeChanged: combined.filter((s) => !sizeKnown(s)).length,
+    cityVerified: medianStat(verified.filter(sizeKnown).map(pricePerSF)),
+    combined: medianStat(combined.filter(sizeKnown).map(pricePerSF)),
     ...(group === 'multifamily' ? { perUnit: { cityVerified: perUnit(verified), combined: perUnit(combined) } } : {}),
   }
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { CompSale } from './types'
-import { compSections, medianText } from './view'
+import { compSections, medianText, sizeNote } from './view'
 
 const sale = (id: string, over: Partial<CompSale> = {}): CompSale => ({
   id,
@@ -49,6 +49,12 @@ describe('comps for a property', () => {
   it('give the source and year of the type', () => {
     const [own] = compSections([sale('a')], retail, '2026-10-04')
     expect(own.rows[0].typeNote).toBe('Store (city’s 2023 parcel file)')
+  })
+
+  it('mark a building whose size changed, unless the 2024 list gives its size at the sale', () => {
+    expect(sizeNote({})).toBeUndefined()
+    expect(sizeNote({ sizeChange: { in2023: 2_378, now: 8_192, used: 'now' } })).toEqual({ text: 'Building size changed since 2023 · not in $/SF medians', inMedians: false })
+    expect(sizeNote({ sizeChange: { in2023: 3_996, now: 4_396, used: 'list' } })).toEqual({ text: 'SF at the sale, from the city’s 2024 list; now 4,396 SF', inMedians: true })
   })
 
   it('say where each record comes from and whether it counts', () => {

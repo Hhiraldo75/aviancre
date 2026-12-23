@@ -25,8 +25,16 @@ describe('medians', () => {
       ...[9_000, 9_001, 9_002].map((n) => sale(n, 'not-on-2024-list')),
       sale(5_000, 'passed-checks', 'commercial-untyped'),
     ]
-    expect(groupStats(sales, 'retail')).toEqual({ listed: 10, notOn2024List: 3, cityVerified: { count: 5, median: 120 }, combined: { count: 7, median: 130 } })
+    expect(groupStats(sales, 'retail')).toEqual({ listed: 10, notOn2024List: 3, sizeChanged: 0, cityVerified: { count: 5, median: 120 }, combined: { count: 7, median: 130 } })
     expect(groupStats(sales, 'commercial-untyped').combined).toEqual({ count: 1, median: null })
+  })
+
+  it('leave a changed building out of price per SF, but not out of the list or price per unit', () => {
+    const resized = (perSF: number, used: 'list' | 'now', check?: CompCheck) => ({ ...sale(perSF, check, 'multifamily', 10), sizeChange: { in2023: 500, now: 1_000, used } })
+    const sales = [...[1, 2, 3, 4].map((n) => sale(n * 100, 'city-verified', 'multifamily', 10)), resized(500, 'list', 'city-verified'), resized(9_000, 'now'), resized(9_000, 'now', 'not-on-2024-list')]
+    const stats = groupStats(sales, 'multifamily')
+    expect(stats).toMatchObject({ listed: 7, notOn2024List: 1, sizeChanged: 1, cityVerified: { count: 5, median: 300 }, combined: { count: 5, median: 300 } })
+    expect(stats.perUnit?.combined).toEqual({ count: 6, median: 35_000 })
   })
 
   it('add price per unit for apartments, from sales with a unit count', () => {

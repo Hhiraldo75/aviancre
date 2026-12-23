@@ -23,7 +23,7 @@ import { buildComps, type Candidate, type RecordedPrice } from '../src/lib/comps
 import { isLender, namesIn, ownerKey, priorOwner, sharesSurname, type PriorOwner } from '../src/lib/comps/owners'
 import { compsReport } from '../src/lib/comps/report'
 import { ADJOINING_M, CITY_LIST_YEAR, COMPS_SINCE, NO_SIGNALS, NOMINAL_PRICE, outlineDistanceM, parseCityCode, type CityCode } from '../src/lib/comps/rules'
-import { typeSale, useCodeGroup, type Filed2023 } from '../src/lib/comps/typing'
+import { sizeChanged, typeSale, useCodeGroup, type Filed2023 } from '../src/lib/comps/typing'
 import type { CompsSnapshot } from '../src/lib/comps/types'
 import { interiorPoint } from '../src/lib/geo'
 import { decodeLandUse } from '../src/lib/landUse'
@@ -232,6 +232,13 @@ const listedType = (id: string) => {
   return other && { type: other[1], thisSale: false }
 }
 
+const listedSF = new Map(validRows.map((r) => [listId(r), Math.round(num(r.GrBldgArea))]))
+/** Set when the size has changed since 2023: the 2024 list's own size for the sale is used when it has one. */
+const sizeChange = (parcelId: string, now: number, onList: number | undefined): Candidate['sale']['sizeChange'] => {
+  const filed = onFile.get(parcelId)
+  return filed && sizeChanged(filed.grossSF, now) ? { in2023: Math.round(filed.grossSF), now, used: onList ? 'list' : 'now' } : undefined
+}
+
 const addressOf = (r: Row) => text(r.ParcAddress) || `Parcel ${text(r.PROPID)}`
 const roundPoint = (p: readonly number[] | undefined) => p && ([Math.round(p[0] * 1e6) / 1e6, Math.round(p[1] * 1e6) / 1e6] as [number, number])
 const defined = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T
@@ -246,8 +253,9 @@ const candidates = transfers.map((r): Candidate => {
   const shape = shapes.get(Number(r.OBJECTID))
   const useCode = text(r.MuniUseCode)
   const id = `${parcelId}@${saleDate}`
-  const grossSF = Math.round(num(r.GrBldgArea))
-  const { group, typedBy } = typeSale({ useCode, useCodeYear: num(r.TaxRollYear) || layerYear, grossSF, listed: listedType(id), filed: onFile.get(parcelId) })!
+  const sfNow = Math.round(num(r.GrBldgArea))
+  const resized = sizeChange(parcelId, sfNow, listedSF.get(id))
+  const { group, typedBy } = typeSale({ useCode, useCodeYear: num(r.TaxRollYear) || layerYear, grossSF: sfNow, listed: listedType(id), filed: onFile.get(parcelId) })!
   const isPriced = num(r.SalePrice) >= NOMINAL_PRICE
   const point = lot?.point ?? (shape && interiorPoint(shape))
   const optional = {
@@ -294,11 +302,12 @@ const candidates = transfers.map((r): Candidate => {
     useCode,
     saleDate,
     price: num(r.SalePrice),
-    grossSF,
+    grossSF: resized?.used === 'list' ? listedSF.get(id)! : sfNow,
+    ...defined({ sizeChange: resized }),
     ...defined(optional),
     retrievedAt,
   }
-  return { sale, signals, cityCode: cityCodes.get(id), assessed2026: values2026.get(parcelId), sellerFound }
+  return { sale, signals, cityCode: cityCodes.get(id), on2023File: onFile.has(parcelId), assessed2026: values2026.get(parcelId), sellerFound }
 })
 
 // Valid sales on the city's 2024 list that the parcel layer no longer shows as commercial, on the list's own figures.
@@ -327,6 +336,7 @@ for (const r of validRows) {
       price: num(r.Sale_Price),
       grossSF,
       ...defined({
+        sizeChange: sizeChange(text(r.PROPID), Math.round(num(now?.GrBldgArea)), grossSF),
         unit: text(r.UnitNum) || undefined,
         units: unitsOf(typed.group, r),
         yearBuilt: builtIn(r),
@@ -339,6 +349,7 @@ for (const r of validRows) {
     },
     signals: NO_SIGNALS,
     cityCode: 'valid',
+    on2023File: onFile.has(text(r.PROPID)),
     residentialNow: decodeLandUse(text(now?.MuniUseCode))?.category === 'residential',
   })
 }

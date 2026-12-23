@@ -6,7 +6,7 @@ import { COMP_REVIEWS } from '../../data/compReviews'
 import { compsReport } from './report'
 import { COMPS_SINCE, decisionFor, NOMINAL_PRICE, RATIO_RANGE } from './rules'
 import { COMP_GROUPS, groupStats } from './stats'
-import { buildingGroup, useCodeGroup } from './typing'
+import { buildingGroup, sizeChanged, useCodeGroup } from './typing'
 import type { CompsSnapshot } from './types'
 
 const snapshot = JSON.parse(readFileSync(resolve('public/data/comps/sales.json'), 'utf8')) as CompsSnapshot
@@ -16,7 +16,7 @@ const sum = (r: Partial<Record<string, number>>) => Object.values(r).reduce<numb
 /** Every field a saved sale may have. A new one is a decision: never an owner, buyer or seller. */
 const FIELDS = [
   'id', 'parcelId', 'pin', 'address', 'unit', 'group', 'useCode', 'saleDate', 'price', 'grossSF', 'units', 'yearBuilt', 'assessed', 'ratio', 'book', 'page',
-  'typedBy', 'origin', 'check', 'reason', 'ratio2026', 'twins', 'held', 'neighborhood', 'point', 'retrievedAt',
+  'typedBy', 'sizeChange', 'origin', 'check', 'reason', 'ratio2026', 'twins', 'held', 'neighborhood', 'point', 'retrievedAt',
 ]
 
 describe('committed comps snapshot', () => {
@@ -50,12 +50,22 @@ describe('committed comps snapshot', () => {
     expect(new Set(undecided).size).toBe(undecided.length)
   })
 
-  it('types every comp from the city’s records, and never a changed one', () => {
+  it('types every comp from the city’s records, and a changed one from its current use code', () => {
     for (const s of [...sales, ...review]) {
-      expect(['city-2024-list', 'city-2023-file', 'use-code']).toContain(s.typedBy.from)
-      if (s.typedBy.changed) expect([s.address, s.group]).toEqual([s.address, 'commercial-untyped'])
-      else if (s.typedBy.from !== 'use-code') expect([s.address, s.group]).toEqual([s.address, buildingGroup(s.typedBy.building) ?? 'commercial-untyped'])
-      else expect([s.address, s.group]).toEqual([s.address, useCodeGroup(s.useCode)])
+      const { from, building, changed } = s.typedBy
+      expect(['city-2024-list', 'city-2023-file', 'use-code']).toContain(from)
+      if (changed) expect(from).toBe('use-code')
+      expect([s.address, s.group]).toEqual([s.address, from === 'use-code' ? useCodeGroup(s.useCode) : (buildingGroup(building) ?? 'commercial-untyped')])
+    }
+  })
+
+  it('uses the 2024 list’s size only for that year’s sales, and flags every other changed size', () => {
+    for (const s of [...sales, ...review]) {
+      const c = s.sizeChange
+      if (!c) continue
+      expect([s.address, sizeChanged(c.in2023, c.now)]).toEqual([s.address, true])
+      if (c.used === 'list') expect(s.saleDate.slice(0, 4)).toBe('2024')
+      else expect(s.grossSF).toBe(c.now)
     }
   })
 

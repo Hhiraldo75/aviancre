@@ -27,7 +27,7 @@ export interface TypeSource {
   year: number
   /** The city's building type as written, e.g. "17 - Store". */
   building?: string
-  /** 2023 figures that have since changed materially, which leaves the sale untyped. */
+  /** 2023 figures that have since changed materially, so the current use code types the sale. */
   changed?: { useCode?: string; grossSF?: SF }
 }
 
@@ -53,6 +53,12 @@ export interface CompSale {
   price: USD
   /** Gross building area: the city's current figure (its 2024 figure for `city-2024-list`). Not the size at the sale, and not rentable SF. */
   grossSF: SF
+  /**
+   * Set when the building's size has changed 10% or more since January 2023. With
+   * the 2024 list's size for this sale (`used: 'list'`), that is `grossSF`.
+   * Otherwise the size at the sale is unknown: shown, but in no price-per-SF median.
+   */
+  sizeChange?: { in2023: SF; now: SF; used: 'list' | 'now' }
   units?: number
   yearBuilt?: number
   /** The city's current assessed value; left out when the layer has none. */
@@ -122,6 +128,8 @@ export interface GroupStats {
   /** Every sale listed in the group, including those left out of the medians. */
   listed: number
   notOn2024List: number
+  /** Left out of the price-per-SF medians only because the building's size changed. */
+  sizeChanged: number
   /** Price per gross building SF. */
   cityVerified: MedianStat
   /** City-verified, passed our checks and approved. */
