@@ -128,10 +128,12 @@ export interface MedianStat {
   count: number
   /** Null with fewer than `MIN_FOR_MEDIAN` sales. */
   median: number | null
+  /** How many of `count` the analyst added; missing when none are. */
+  mine?: number
 }
 
 export interface GroupStats {
-  /** Every sale listed in the group, including those left out of the medians. */
+  /** Every city sale listed in the group, including those left out of the medians. */
   listed: number
   notOn2024List: number
   /** Left out because the city's records contradict each other. */
@@ -140,7 +142,7 @@ export interface GroupStats {
   sizeChanged: number
   /** Price per gross building SF. */
   cityVerified: MedianStat
-  /** City-verified, passed our checks and approved. */
+  /** City-verified, passed our checks and approved, plus the analyst's own comps. */
   combined: MedianStat
   /** Price per unit, apartments only. */
   perUnit?: { cityVerified: MedianStat; combined: MedianStat; sizeChanged: number }

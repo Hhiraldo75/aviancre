@@ -1,10 +1,12 @@
 import type { Property } from '../../types'
 import { METRO_TRENDS, TREND_SOURCE } from '../../data/submarkets'
+import { capRates } from '../../lib/comps/matching'
+import { capRatesText } from '../../lib/comps/view'
 import { fmt } from '../../lib/format'
 import { benchmarkFor } from '../../lib/marketView'
 import { markToMarket } from '../../lib/metrics'
 import { quickFinancials } from '../../lib/quickFinancials'
-import { usePropertyAsOf } from '../../store/useAppStore'
+import { usePropertyAsOf, useResolvedComps } from '../../store/useAppStore'
 import { Card, Note, Stat, StatGrid } from '../ui/Card'
 import SourceBadge from '../ui/SourceBadge'
 import SaleCompsCard from './SaleCompsCard'
@@ -19,6 +21,8 @@ export default function AnalystView({ property: p }: { property: Property }) {
 
   const q = quickFinancials(p, asOf)
   const mtm = markToMarket(p, asOf)
+  const comps = useResolvedComps()
+  const cap = comps && capRatesText(capRates(comps, p.assetType, asOf))
 
   const first = trend[0]
   const last = trend[trend.length - 1]
@@ -68,7 +72,7 @@ export default function AnalystView({ property: p }: { property: Property }) {
       <Card title="Cap rates & value">
         <StatGrid>
           <Stat label="Market cap rate" value={fmt.pct(p.market.marketCapRate.value, 2)} src={p.market.marketCapRate} />
-          <Stat label="Avg comp cap" value="—" hint="Public sale records don’t include income" />
+          <Stat label={cap?.label ?? 'Median reported cap'} value={cap?.value ?? '—'} hint={cap?.hint} tone={cap?.few ? 'warn' : undefined} />
           <Stat label="Year-1 NOI (quick)" value={fmt.usdCompact(q.noi)} />
           <Stat label="Implied value" value={fmt.usdCompact(q.impliedValue)} hint="NOI ÷ market cap" />
           <Stat label="Market rent" value={rent(p.market.marketRent.value)} src={p.market.marketRent} />

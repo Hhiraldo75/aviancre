@@ -7,6 +7,7 @@
 - [x] Domain model: properties, leases, rent rolls, underwriting types, data-source labels
 - [x] Sample dataset: 11 Providence properties, 9 submarkets
 - [x] Real sale comps in the Analyst view, from the City of Providence's public records (`npm run comps:refresh`); coverage and limits in `docs/comps-coverage.md`
+- [x] Your own sale comps, by form or CSV (template in `docs/samples/`): each with its source, link and lookup date, saved in the browser only, checked for duplicates of the city's sales, counted apart in the combined medians and never in the city-verified ones; median of in-place cap rates as reported by their sources, from five up. Rules in `docs/UNDERWRITING.md`
 - [x] Zoning limits from the Providence Zoning Ordinance (amended through July 22, 2026) for all 26 districts on the city map, each citing its section: max height everywhere, max coverage in residential districts; the ordinance sets no FAR, and the panels say so
 - [x] Map ↔ sidebar sync: occupancy-colored buildings, click to select, fly-to
 - [x] Persona dashboard: Analyst / Broker / Developer / Investment views

@@ -309,6 +309,30 @@ Every number in the memo is quoted from the JSON's display strings, and the memo
 
 **Map and list.** The layer draws a dot per parcel below zoom 15 and the parcel outline from zoom 15 (a dot stays where no outline loaded). Skipped buildings are drawn as hollow dots, and vacant land and utilities are not drawn. Clicking a parcel opens its public record with the *Screening estimate* card under the tax roll. *Open screening list* shows every lot, sorted by vs peers (highest first) and sortable by address, type, submarket, building SF, estimate, assessed, estimate ÷ assessed and vs peers. It filters by type, submarket (or metro), building SF, band and estimated/skipped, and parcels outside the filters fade on the map. Clicking a row flies to the parcel and opens its record.
 
+## Your own sale comps
+
+The Analyst view's *Sale comps* card shows the city's recorded sales ([comps-coverage.md](comps-coverage.md)) and the comps you add with *Add a comp* or *Import CSV*. They are for reference: no comp or cap rate feeds the underwriting engine, a benchmark or the citywide estimates. Code: `src/lib/comps/userComps.ts` (rules, CSV) and `matching.ts` (duplicates, what counts).
+
+**Where they live.** This browser's local storage only (`aviancre.userComps.v1`), like imported deals: never in the URL, never uploaded. Clearing the site's data deletes them, so *My comps* exports a CSV that imports again unchanged. No submarket is shown, because finding one would mean sending the address to the city. There is no field for a buyer or seller; extra CSV columns are named as ignored and never saved.
+
+**Fields.** Closed sales only, never an asking price: the form, the import screen and the template's price column say so, but the app can't tell one from the other. The form and the CSV go through the same checks. In a CSV each error names its row and column, and nothing is added until every row passes. Template with made-up rows: [samples/sale-comps-template.csv](samples/sale-comps-template.csv), also *Download the template* in the app. Its rows use example.com links, which are refused, so they can't be imported by mistake.
+
+- **Address** (street only) and **City** (blank = Providence).
+- **Type**: multifamily, mixed use, industrial, retail or office.
+- **Sale date**, not in the future; **Price**, at least $10,000, as for the city's sales.
+- **Building SF** with its **SF basis**, gross or rentable. Apartments can have **Units** instead, or both.
+- **Source name**, **Source link** (http or https; the app checks its form but never opens it) and **Looked up**, the day you read it, on or after the sale date.
+- **Cap rate**, optional: as published, 6.5 or 6.5%, from 2% to 20%, with its **Cap rate basis** (in-place, pro forma or not stated, required) and its own **Cap rate source** and **Cap rate link**. It is shown as "Reported by [source]" and never calculated or estimated.
+- **Same deal**, optional: Yes when a cap rate is for the city's sale even though your price differs (below).
+- **Different sale**, optional: Yes when a comp looks like another sale but isn't. A comp can't be both.
+
+**Likely duplicates.** A comp is likely the same sale as another at the same address, if they are within 90 days of each other or have the same price. Spelling, a missing "St" and a number inside a range (18 in 16-20, not 17) don't matter; two different units do. It is compared with the city's comps, the sales on hold, the rejected ones, then your earlier comps. Sales the refresh left out by rule, such as multi-property ones, aren't in the snapshot, so a match with one can't be flagged. The form and the import screen say so: look the sale up in the city's records first.
+
+- **A city comp:** counted once, with the city's price, size, date and type. Your cap rate shows on the city's row. When the city's records leave the type open, yours decides which cap rate median it joins. If your price is more than 5% from the city's, the source may describe another deal: the app warns, and the rate stays out of the median until you confirm it's the same deal, in the form, in *My comps* or in the CSV. Changing the address, city, date or price in the form undoes the confirmation.
+- **Any other:** listed, but in no median, unless you mark it a different sale.
+
+**Medians.** The city-verified medians never include your comps. The combined ones do, and say how many ("45 sales, 1 added by you"). Listed but left out: sales outside Providence or before 2023, and rentable SF (from $/gross SF). Apartments with only units count per unit. *Median reported cap* takes the in-place cap rates you entered for the type, within the same limits, and needs five, as the price medians do; under ten it says it rests on few. With one to four, the card shows the rates themselves and their count, and "—" without any. Pro forma and not-stated rates are listed with their label and never count. A rentable comp's cap rate counts. A rate on a city sale that is itself in no median doesn't. Comps sold after the property's analysis date are hidden, and the card says how many.
+
 ## Modeling conventions
 
 These are decisions made where the spec is silent. Match them when you rebuild the model in Excel.

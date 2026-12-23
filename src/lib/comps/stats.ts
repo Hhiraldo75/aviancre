@@ -35,18 +35,36 @@ export const unitsKnown = (s: Pick<CompSale, 'sizeChange' | 'units'>) => !s.size
 
 export const pricePerSF = (s: Pick<CompSale, 'price' | 'grossSF'>) => s.price / s.grossSF
 
-export function groupStats(sales: CompSale[], group: CompGroup): GroupStats {
+/** One of the analyst's comps in the combined medians: `grossSF` only when that is what its size measures. */
+export interface AddedSale {
+  price: number
+  grossSF?: number
+  units?: number
+}
+
+/** The group's medians. `added` joins the combined ones only, never the city-verified, with its count. */
+export function groupStats(sales: CompSale[], group: CompGroup, added: AddedSale[] = []): GroupStats {
   const listed = sales.filter((s) => s.group === group)
   const combined = listed.filter(countsInMedian)
   const verified = combined.filter((s) => s.check === 'city-verified')
-  const perUnit = (of: CompSale[]) => medianStat(of.filter(unitsKnown).flatMap((s) => (s.units ? [s.price / s.units] : [])))
+  const withAdded = (city: number[], mine: number[]) => ({ ...medianStat([...city, ...mine]), ...(mine.length ? { mine: mine.length } : {}) })
+  const unitPrice = (s: { price: number; units?: number }) => (s.units ? [s.price / s.units] : [])
+  const unitPrices = (of: CompSale[]) => of.filter(unitsKnown).flatMap(unitPrice)
   return {
     listed: listed.length,
     notOn2024List: listed.filter((s) => s.check === 'not-on-2024-list').length,
     conflicts: listed.filter((s) => s.conflict && s.check !== 'not-on-2024-list').length,
     sizeChanged: combined.filter((s) => !sizeKnown(s)).length,
     cityVerified: medianStat(verified.filter(sizeKnown).map(pricePerSF)),
-    combined: medianStat(combined.filter(sizeKnown).map(pricePerSF)),
-    ...(group === 'multifamily' ? { perUnit: { cityVerified: perUnit(verified), combined: perUnit(combined), sizeChanged: combined.filter((s) => s.units && !unitsKnown(s)).length } } : {}),
+    combined: withAdded(combined.filter(sizeKnown).map(pricePerSF), added.flatMap((s) => (s.grossSF ? [s.price / s.grossSF] : []))),
+    ...(group === 'multifamily'
+      ? {
+          perUnit: {
+            cityVerified: medianStat(unitPrices(verified)),
+            combined: withAdded(unitPrices(combined), added.flatMap(unitPrice)),
+            sizeChanged: combined.filter((s) => s.units && !unitsKnown(s)).length,
+          },
+        }
+      : {}),
   }
 }

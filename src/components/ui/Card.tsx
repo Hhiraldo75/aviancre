@@ -54,6 +54,8 @@ const CHIP_TONES = {
   violet: 'bg-violet-500/15 text-violet-300',
   sky: 'bg-sky-500/15 text-sky-300',
   emerald: 'bg-emerald-500/15 text-emerald-300',
+  /** What the analyst added, apart from every status color above. */
+  user: 'bg-violet-600 font-medium text-white',
 } as const
 
 export function Chip({ children, tone = 'slate', title }: { children: ReactNode; tone?: keyof typeof CHIP_TONES; title?: string }) {

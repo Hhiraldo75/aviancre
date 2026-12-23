@@ -32,7 +32,9 @@ import {
 import { exactAddressMatch, type ParcelSuggestion } from '../lib/addressSearch'
 import { platLotToPin } from '../lib/citywide/join'
 import type { CitywideOutlines, CitywideSnapshot } from '../lib/citywide/types'
+import { resolveUserComps, type ResolvedComp } from '../lib/comps/matching'
 import type { CompsSnapshot } from '../lib/comps/types'
+import { isUserComp, withCapBasis, type UserComp, type UserCompEntry } from '../lib/comps/userComps'
 import {
   DEFAULT_CITYWIDE_SORT,
   EMPTY_CITYWIDE_FILTERS,
@@ -167,6 +169,36 @@ function loadRentRollPresets(): RentRollPreset[] {
   }
 }
 
+/**
+ * The analyst's own sale comps; browser only, like imported deals, and never
+ * sent anywhere. Kept apart from the city's snapshot.
+ */
+export const USER_COMPS_KEY = 'aviancre.userComps.v1'
+
+function loadUserComps(): UserComp[] {
+  if (!hasWindow) return []
+  try {
+    const stored: unknown = JSON.parse(window.localStorage.getItem(USER_COMPS_KEY) ?? '[]')
+    return Array.isArray(stored) ? stored.map(withCapBasis).filter(isUserComp) : []
+  } catch {
+    return []
+  }
+}
+
+/** False when the browser wouldn't store them (they then last until reload). */
+function storeUserComps(comps: UserComp[]): boolean {
+  if (!hasWindow) return true
+  try {
+    window.localStorage.setItem(USER_COMPS_KEY, JSON.stringify(comps))
+    return true
+  } catch {
+    return false
+  }
+}
+
+let compsAdded = 0
+const newCompId = () => `comp-${Date.now().toString(36)}-${(compsAdded++).toString(36)}`
+
 /** Set once the welcome screen has been dismissed; browser only. v2: the full-page screen replaced the v1 overlay. */
 export const WELCOME_SEEN_KEY = 'aviancre.welcomeSeen.v2'
 
@@ -273,6 +305,8 @@ interface AppState {
   /** Where the map should fly next (an address search pick); `request` changes on each pick. */
   mapFocus: { lng: number; lat: number; request: number } | null
   saleComps: SaleCompsState
+  /** Sale comps the analyst added, oldest first. Kept in local storage, apart from the city's. */
+  userComps: UserComp[]
   citywide: CitywideState
   /** The "Citywide estimates" map layer. */
   citywideVisible: boolean
@@ -360,6 +394,10 @@ interface AppState {
   resetDealLocation: (id: string) => boolean
   /** Loads the sale comps unless they are loaded or loading; after a failure, tries again. */
   loadSaleComps: () => void
+  /** Adds the analyst's own comps. Returns false when they couldn't be saved in the browser, as do the next two. */
+  addUserComps: (comps: UserCompEntry[]) => boolean
+  updateUserComp: (comp: UserComp) => boolean
+  deleteUserComp: (id: string) => boolean
   /** Shows or hides the citywide layer; the first time on (or after a failed load), loads the snapshot. */
   toggleCitywide: () => void
   /** Fetches the parcel outlines once; the map asks when zoomed in. */
@@ -506,6 +544,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
   zoomRequest: 0,
   mapFocus: null,
   saleComps: { status: 'off' },
+  userComps: loadUserComps(),
   citywide: { status: 'off' },
   citywideVisible: false,
   citywideListOpen: false,
@@ -825,6 +864,21 @@ export const useAppStore = create<AppState>()((set, get) => ({
     set({ properties, dealRecord: null, ...reconcileCurrentEdits(get(), p, unplaced) })
     return saveImportedDeals(properties)
   },
+  addUserComps: (comps) => {
+    const userComps = [...get().userComps, ...comps.map((c) => ({ ...c, id: newCompId() }))]
+    set({ userComps })
+    return storeUserComps(userComps)
+  },
+  updateUserComp: (comp) => {
+    const userComps = get().userComps.map((c) => (c.id === comp.id ? comp : c))
+    set({ userComps })
+    return storeUserComps(userComps)
+  },
+  deleteUserComp: (id) => {
+    const userComps = get().userComps.filter((c) => c.id !== id)
+    set({ userComps })
+    return storeUserComps(userComps)
+  },
   loadSaleComps: () => {
     const { status } = get().saleComps
     if (status === 'loading' || status === 'ready') return
@@ -874,6 +928,13 @@ export const useAppStore = create<AppState>()((set, get) => ({
     void get().lookupParcel(lng, lat, { pin, address: row.parcel.address })
   },
 }))
+
+// Comps added, edited or deleted in another tab show here too, so saving in this one doesn't undo them.
+if (hasWindow) {
+  window.addEventListener('storage', (e) => {
+    if (e.key === USER_COMPS_KEY || e.key === null) useAppStore.setState({ userComps: loadUserComps() })
+  })
+}
 
 // Persist saved assumption sets whenever they change.
 if (hasWindow) {
@@ -959,4 +1020,11 @@ export function useCitywideRow(lookup: ParcelLookup): ScreeningRow | null {
     if (row) return row
   }
   return null
+}
+
+/** The analyst's comps with the city sales they match; null until the city's sales have loaded. */
+export function useResolvedComps(): ResolvedComp[] | null {
+  const userComps = useAppStore((s) => s.userComps)
+  const saleComps = useAppStore((s) => s.saleComps)
+  return useMemo(() => (saleComps.status === 'ready' ? resolveUserComps(userComps, saleComps.snapshot) : null), [userComps, saleComps])
 }

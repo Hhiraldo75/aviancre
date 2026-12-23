@@ -1,0 +1,5 @@
+Address,City,Type,Sale date,Price (closed sales only; no asking prices),Building SF,SF basis,Units,Source name,Source link,Looked up,Cap rate,Cap rate basis,Cap rate source,Cap rate link,Same deal,Different sale
+100 Sample St,Providence,Multifamily,2025-06-30,2400000,15000,Gross,16,Made-up Business Journal,https://example.com/made-up/apartments,2026-01-15,6.75%,In-place,Made-up Brokerage press release,https://example.com/made-up/apartments-cap-rate,,
+25 Placeholder Ave,Providence,Multifamily,2024-11-08,1150000,,,8,Made-up Daily News,https://example.com/made-up/eight-units,2026-01-15,,,,,,
+300-310 Fictional Blvd,Providence,Office,2025-03-14,5200000,38000,Rentable,,Made-up Office Report,https://example.com/made-up/office,2026-01-16,,,,,,
+"7 Invented Way, Unit 2",Pawtucket,Industrial,2025-09-22,1900000,22500,Gross,,Made-up Industrial Weekly,https://example.com/made-up/industrial,2026-01-16,8%,Pro forma,Made-up Industrial Weekly,https://example.com/made-up/industrial,,

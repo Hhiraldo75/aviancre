@@ -39,6 +39,9 @@ and an imported rent roll never leaves the user's machine.
 - **Filters.** Asset type, size, occupancy, lease expiration, submarket, levered IRR and
   max bid vs price, synced between map and list and shareable in the URL.
 - **Four persona views** of the same property: Analyst, Broker, Developer and Investment.
+- **Sale comps.** Recorded Providence sales from the city's public records, with medians by
+  type. Add your own by form or CSV, each with its source and any cap rate that source
+  reported; they stay in your browser and are always marked and counted as yours.
 - **Underwriting engine.** Commercial properties are modeled lease by lease, monthly:
   escalations, renewal-probability rollover (downtime, free rent, TI, leasing
   commissions), NNN / base-year / expense-stop recoveries, vacancy and credit loss,
