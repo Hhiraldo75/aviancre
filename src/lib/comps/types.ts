@@ -29,7 +29,7 @@ export interface CompSale {
   address: string
   unit?: string
   group: CompGroup
-  /** What typed an office or retail sale, which the use code can't: OpenStreetMap tags on the lot, or the city's 2024 building type. */
+  /** What typed an office or retail sale, which the use code can't: OpenStreetMap tags on the lot, or the city's building type, which wins when they disagree. */
   typedBy?: 'osm' | 'city'
   /**
    * parcel-layer: the parcel's latest transfer. city-2024-list: a sale the

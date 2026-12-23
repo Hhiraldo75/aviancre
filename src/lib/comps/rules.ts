@@ -126,28 +126,45 @@ export function classifySale(s: SaleFacts, { signals, code, samePriceAndDate, de
  */
 export function cityBuildingUse(buildingType: string | undefined): 'office' | 'retail' | undefined {
   const type = buildingType ?? ''
-  if (/^(18[A-Z]?|56)\b/.test(type)) return 'office'
-  if (/^(17|171|15R|21|30|90)\b/.test(type)) return 'retail'
+  if (/^(18[A-Z]?|19|56M?)\b/.test(type)) return 'office'
+  // Stores and strip retail, supermarkets, restaurants, bars, fast food, gas marts and retail condos.
+  if (/^(17E?|171|15R|21|22|30A?|33|45|90|91)\b/.test(type)) return 'retail'
   return undefined
+}
+
+/** The city's building type: for this sale on its 2024 list, else for the parcel in its January 2023 file. */
+export interface CityBuildingType {
+  type: string
+  year: 2023 | 2024
+}
+
+/** OpenStreetMap tags said one thing and the city another. The city wins. */
+export interface TypeConflict {
+  osm: 'office' | 'retail'
+  city: CityBuildingType
 }
 
 /**
  * The comps group of a city use code; undefined when it isn't a building we
  * compare (vacant land, utilities, houses). Office and retail come from the
- * OpenStreetMap tags on the lot, else the city's building type.
+ * OpenStreetMap tags on the lot, unless the city types the building otherwise:
+ * then the city's type decides, and one that is neither office nor retail (a
+ * garage, a hotel) leaves it untyped. Without tags, only the 2024 list types a sale.
  */
 export function compGroup(
   useCode: string | undefined,
   osm?: CitywideParcel['osm'],
-  buildingType?: string,
-): { group: CompGroup; typedBy?: CompSale['typedBy'] } | undefined {
+  city?: CityBuildingType,
+): { group: CompGroup; typedBy?: CompSale['typedBy']; conflict?: TypeConflict } | undefined {
   const category = decodeLandUse(useCode)?.category
   if (category === 'multifamily' || category === 'mixed-use' || category === 'industrial') return { group: category }
   if (category !== 'commercial') return undefined
-  const type = commercialType(osm ?? { office: 0, retail: 0 }).type
-  if (type !== 'commercial') return { group: type, typedBy: 'osm' }
-  const use = cityBuildingUse(buildingType)
-  return use ? { group: use, typedBy: 'city' } : { group: 'commercial-untyped' }
+  const tags = commercialType(osm ?? { office: 0, retail: 0 }).type
+  const use = cityBuildingUse(city?.type)
+  const byCity = use ? { group: use, typedBy: 'city' as const } : { group: 'commercial-untyped' as const }
+  if (tags === 'commercial') return city?.year === 2024 ? byCity : { group: 'commercial-untyped' }
+  if (!city?.type || use === tags) return { group: tags, typedBy: 'osm' }
+  return { ...byCity, conflict: { osm: tags, city } }
 }
 
 const M_PER_DEG_LAT = 111_320

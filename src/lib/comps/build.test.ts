@@ -63,6 +63,12 @@ describe('buildComps', () => {
     ])
   })
 
+  it('reports the sales the city types otherwise, unless they are excluded', () => {
+    const typeConflict = { osm: 'retail' as const, city: { type: '37 - Hotel', year: 2023 as const } }
+    const { coverage } = build([candidate('a', '2025-01-01', { group: 'commercial-untyped' }, { typeConflict }), candidate('b', '2025-01-02', { price: 0 }, { typeConflict })])
+    expect(coverage.typing.conflicts).toEqual([{ address: 'a Example St', saleDate: '2025-01-01', group: 'commercial-untyped', osm: 'retail', cityType: '37 - Hotel', year: 2023 }])
+  })
+
   it('doesn’t take one parcel recorded in both city layers for two', () => {
     const c = candidate('a', '2024-01-01', {}, { cityCode: 'valid' })
     expect(build([c], { others: [{ parcelId: 'a', saleDate: '2024-01-01', price: 1_000_000, address: 'A' }] }).sales).toHaveLength(1)

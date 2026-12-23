@@ -122,14 +122,35 @@ describe('the analyst’s decisions', () => {
 describe('comp groups', () => {
   it('follow the use code, and OpenStreetMap tags for office and retail', () => {
     expect(['03-610', '04-05U', '07'].map((c) => compGroup(c)?.group)).toEqual(['multifamily', 'mixed-use', 'industrial'])
-    expect(compGroup('06', { office: 2, retail: 1 }, '17 - Store')).toEqual({ group: 'office', typedBy: 'osm' })
+    expect(compGroup('06', { office: 2, retail: 1 })).toEqual({ group: 'office', typedBy: 'osm' })
     expect(compGroup('24', { office: 0, retail: 1 })).toEqual({ group: 'retail', typedBy: 'osm' })
   })
 
-  it('use the city’s building type only where the tags don’t settle it', () => {
-    expect(compGroup('06', undefined, '18B - Office Bldg Class B')).toEqual({ group: 'office', typedBy: 'city' })
-    expect(compGroup('06', { office: 1, retail: 1 }, '17 - Store')).toEqual({ group: 'retail', typedBy: 'city' })
-    expect(compGroup('07', undefined, '17 - Store')).toEqual({ group: 'industrial' })
+  const listed = (type: string) => ({ type, year: 2024 as const })
+  const filed = (type: string) => ({ type, year: 2023 as const })
+  const shop = { office: 0, retail: 1 }
+
+  it('use the 2024 list’s building type where the tags don’t settle it', () => {
+    expect(compGroup('06', undefined, listed('18B - Office Bldg Class B'))).toEqual({ group: 'office', typedBy: 'city' })
+    expect(compGroup('06', { office: 1, retail: 1 }, listed('17 - Store'))).toEqual({ group: 'retail', typedBy: 'city' })
+    expect(compGroup('07', undefined, listed('17 - Store'))).toEqual({ group: 'industrial' })
+  })
+
+  it('let the city win when it disagrees with the tags, in either record', () => {
+    const office = listed('18B - Office Bldg Class B')
+    expect(compGroup('06', shop, office)).toEqual({ group: 'office', typedBy: 'city', conflict: { osm: 'retail', city: office } })
+    const garage = listed('24 - Parking Gara')
+    expect(compGroup('06', shop, garage)).toEqual({ group: 'commercial-untyped', conflict: { osm: 'retail', city: garage } })
+    const hotel = filed('37 - Hotel')
+    expect(compGroup('06', shop, hotel)).toEqual({ group: 'commercial-untyped', conflict: { osm: 'retail', city: hotel } })
+  })
+
+  it('keep the tags’ type when the city agrees or has none', () => {
+    for (const city of [undefined, filed(''), filed('17 - Store'), filed('30A - Condo Restau'), listed('90 - Retail Condo')]) expect(compGroup('06', shop, city)).toEqual({ group: 'retail', typedBy: 'osm' })
+  })
+
+  it('don’t type an untagged sale from the 2023 file', () => {
+    expect(compGroup('06', undefined, filed('17 - Store'))).toEqual({ group: 'commercial-untyped' })
   })
 
   it('keep sales with no clear type in their own group', () => {
@@ -143,9 +164,9 @@ describe('comp groups', () => {
 
   it('read the city’s building types', () => {
     const uses = (types: string[]) => [...new Set(types.map(cityBuildingUse))]
-    expect(uses(['18 - Office Bldg Base', '18B - Office Bldg Class B', '18C - Office Bldg Class C', '56 - Office Condo'])).toEqual(['office'])
-    expect(uses(['17 - Store', '171 - Retl Pharmac', '15R - Strip Retail', '21 - Fast Food Ch', '30 - Restaurant', '90 - Retail Condo'])).toEqual(['retail'])
-    expect(uses(['24 - Parking Gara', '25 - Service Shop', '32 - Theater/Cine', '42 - Mill Buildin', '92 - Self Storage', '15 - Five Family', ''])).toEqual([undefined])
+    expect(uses(['18 - Office Bldg Base', '18B - Office Bldg Class B', '18C - Office Bldg Class C', '56 - Office Condo', '56M - Med Off Cond', '19 - Med. Office'])).toEqual(['office'])
+    expect(uses(['17 - Store', '171 - Retl Pharmac', '15R - Strip Retail', '21 - Fast Food Ch', '30 - Restaurant', '33 - Nightclub/Ba', '45 - Gas Mart', '90 - Retail Condo', '91 - F Food Local'])).toEqual(['retail'])
+    expect(uses(['24 - Parking Gara', '25 - Service Shop', '32 - Theater/Cine', '37 - Hotel', '79 - Telephone Bl', '42 - Mill Buildin', '92 - Self Storage', '15 - Five Family', ''])).toEqual([undefined])
   })
 })
 

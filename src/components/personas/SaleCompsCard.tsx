@@ -145,7 +145,8 @@ export default function SaleCompsCard({ property: p }: { property: Property }) {
       {untyped && (
         <Card title={`Sale comps · ${untyped.label}`} aside={badge}>
           <p className="mb-3 text-[10px] leading-snug text-slate-400">
-            The city’s records don’t say whether these are office, retail or something else, so they are not in the {p.assetType} list or medians above.
+            The city’s records don’t say whether these are office or retail, or give another use such as a garage or hotel, so they are not in the {p.assetType} list or medians
+            above.
           </p>
           <Section key={p.id} section={untyped} />
           {credit}

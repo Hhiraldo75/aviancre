@@ -27,7 +27,14 @@ export interface CompsCoverage {
     passedNotOnList: number
   }
   /** Office, retail and untyped comps by what typed them; `osmCondos` are units typed from tags on the whole lot. */
-  typing: { osm: number; city: number; none: number; osmCondos: number }
+  typing: {
+    osm: number
+    city: number
+    none: number
+    osmCondos: number
+    /** Sales the city types otherwise than their OpenStreetMap tags, and the group they went to. */
+    conflicts: { address: string; unit?: string; saleDate: string; group: CompGroup; osm: 'office' | 'retail'; cityType: string; year: 2023 | 2024 }[]
+  }
   /** Every decision on file, with its sale's date and ratios when the sale is still in the data. */
   decisions: (Omit<CompReview, 'id'> & { saleDate?: string; ratio?: number; ratio2026?: number; book?: string; page?: string })[]
   /** Priced transfers, and those with no earlier owner to compare surnames with. */
@@ -75,6 +82,13 @@ const stat = (m: MedianStat, unit = '') => `${m.median === null ? '–' : `${fmt
 const times = (n: number | undefined) => (n === undefined ? '–' : `${n.toFixed(2)}x`)
 export const deed = (s: { book?: string; page?: string }) => (s.book && s.page ? `${s.book}/${s.page}` : '–')
 const at = (s: { address: string; unit?: string }) => `${s.address}${s.unit ? `, unit ${s.unit}` : ''}`
+
+/** "24 - Parking Gara" is "Parking Garage": the city's field cuts names short. */
+const CUT_SHORT: Record<string, string> = { 'Parking Gara': 'Parking garage', 'Telephone Bl': 'Telephone building', 'Office Bldg Class B': 'Office building, class B', 'Service Shop': 'Service shop' }
+const cityTypeName = (type: string) => {
+  const name = type.replace(/^\S+ - /, '')
+  return CUT_SHORT[name] ?? name
+}
 
 /** The same deed on another parcel is one sale under two lot numbers, or one deed for two lots. */
 const twinText = (s: ReviewSale) => (t: PriceTwin) => `${t.address}, deed ${deed(t)}${deed(t) !== '–' && deed(t) === deed(s) ? ' (the same deed)' : ''}`
@@ -143,8 +157,18 @@ export function compsReport({ meta, sales, review }: CompsSnapshot): string {
     '',
     '## Office, retail or not recorded',
     '',
-    `The city's use codes don't separate office from retail. ${c.typing.osm} comps are typed from the OpenStreetMap tags in the citywide snapshot, ${c.typing.city} more from the building type on the city's ${CITY_LIST_YEAR} list, and ${c.typing.none} have neither, or a type that could be either (such as a service shop or garage). Those are in their own group and in no office or retail median.`,
+    `The city's use codes don't separate office from retail. ${c.typing.osm} comps are typed from the OpenStreetMap tags in the citywide snapshot, ${c.typing.city} from the city's building type, and ${c.typing.none} have neither, or a city type that is neither (such as a service shop or garage). Those are in their own group and in no office or retail median.`,
     ...(c.typing.osmCondos ? ['', `${c.typing.osmCondos} of them are condo units typed from tags anywhere on their lot, which may belong to another unit.`] : []),
+    ...(c.typing.conflicts.length
+      ? [
+          '',
+          `Where the city types a building otherwise than its OpenStreetMap tags, the city wins. Its type comes from the ${CITY_LIST_YEAR} list, else from its parcel file of January 2023, which can predate the sale. That file repeats one unit's type across a condo lot, so it only counts for a condo when the unit matches.`,
+          '',
+          '| Address | Sale date | OpenStreetMap | City building type | Now listed under |',
+          '|---|---|---|---|---|',
+          ...c.typing.conflicts.map((t) => `| ${at(t)} | ${t.saleDate} | ${fmt.label(t.osm)} | ${cityTypeName(t.cityType)} (${t.year}) | ${COMP_GROUPS.find((g) => g.id === t.group)!.label} |`),
+        ]
+      : []),
     '',
     '## Needs review',
     '',

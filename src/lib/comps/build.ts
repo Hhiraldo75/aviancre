@@ -1,5 +1,5 @@
 import type { ISODate } from '../../types'
-import { classifySale, CITY_LIST_YEAR, decisionFor, keepHistory, NOMINAL_PRICE, ourRules, saleRatio, type CityCode, type ExcludeReason, type SaleSignals } from './rules'
+import { classifySale, CITY_LIST_YEAR, decisionFor, keepHistory, NOMINAL_PRICE, ourRules, saleRatio, type CityCode, type ExcludeReason, type SaleSignals, type TypeConflict } from './rules'
 import { COMP_GROUPS, groupStats } from './stats'
 import type { CompsCoverage } from './report'
 import type { CompReview, CompSale, PriceTwin, ReviewSale } from './types'
@@ -9,6 +9,8 @@ export interface Candidate {
   sale: Omit<CompSale, 'check' | 'ratio'>
   signals: SaleSignals
   cityCode?: CityCode
+  /** The city types the building otherwise than its OpenStreetMap tags. */
+  typeConflict?: TypeConflict
   /** On the 2024 list as commercial, but the city now records a house of up to 5 units. */
   residentialNow?: boolean
   /** Assessed value on the 2026 tax roll, for reference. */
@@ -135,6 +137,9 @@ export function buildComps(input: {
       city: officeRetail.filter((s) => s.typedBy === 'city').length,
       none: officeRetail.filter((s) => !s.typedBy).length,
       osmCondos: officeRetail.filter((s) => s.typedBy === 'osm' && s.unit).length,
+      conflicts: results.flatMap(({ sale, typeConflict: t, outcome }) =>
+        t && outcome.status !== 'excluded' ? [defined({ address: sale.address, unit: sale.unit, saleDate: sale.saleDate, group: sale.group, osm: t.osm, cityType: t.city.type, year: t.city.year })] : [],
+      ),
     },
     decisions: decisions.map((d) => {
       const sale = seen.find((s) => decisionFor(s, [d]))

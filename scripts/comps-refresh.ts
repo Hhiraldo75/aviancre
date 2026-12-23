@@ -22,7 +22,7 @@ import type { CitywideSnapshot } from '../src/lib/citywide/types'
 import { buildComps, type Candidate, type RecordedPrice } from '../src/lib/comps/build'
 import { isLender, namesIn, ownerKey, priorOwner, sharesSurname, type PriorOwner } from '../src/lib/comps/owners'
 import { compsReport } from '../src/lib/comps/report'
-import { ADJOINING_M, CITY_LIST_YEAR, compGroup, COMPS_SINCE, NO_SIGNALS, NOMINAL_PRICE, outlineDistanceM, parseCityCode, type CityCode } from '../src/lib/comps/rules'
+import { ADJOINING_M, CITY_LIST_YEAR, compGroup, COMPS_SINCE, NO_SIGNALS, NOMINAL_PRICE, outlineDistanceM, parseCityCode, type CityBuildingType, type CityCode } from '../src/lib/comps/rules'
 import type { CompsSnapshot } from '../src/lib/comps/types'
 import { interiorPoint } from '../src/lib/geo'
 import { decodeLandUse } from '../src/lib/landUse'
@@ -32,6 +32,8 @@ const OUT = resolve('public/data/comps/sales.json')
 const REPORT = resolve('docs/comps-coverage.md')
 const PARCELS = pvdLayer(LAYERS.parcels)
 const VALID_SALES = 'https://services6.arcgis.com/wv9mHoqblhTsnqdG/arcgis/rest/services/Parcels_wCAMA_Valid_Sales_2024_Reval/FeatureServer/24'
+/** The city's January 2023 parcel file: the only one with a building type for every parcel. */
+const BUILDING_TYPES = 'https://services6.arcgis.com/wv9mHoqblhTsnqdG/arcgis/rest/services/Parcels_with_NBHD_Codes/FeatureServer/0'
 /** Tax rolls by fiscal year. Each lists owners as of about the December 31 a year and a half before it ends. */
 const TAX_ROLLS: Record<number, string> = { 2023: 'fd8d-n74v', 2024: 'xvti-7dtw', 2025: '6ub4-iebe', 2026: 'p9dd-mw2m' }
 const PAGE = 2_000
@@ -47,7 +49,7 @@ type Row = Record<string, string | number | null | undefined>
 async function getJSON<T>(url: string, body?: URLSearchParams, tries = 3): Promise<T> {
   for (let attempt = 1; ; attempt++) {
     try {
-      const res = await fetch(url, { method: body ? 'POST' : 'GET', body, headers: { 'User-Agent': 'aviancre-comps-refresh' }, signal: AbortSignal.timeout(60_000) })
+      const res = await fetch(url, { method: body ? 'POST' : 'GET', body, headers: { 'User-Agent': 'sale-comps-refresh' }, signal: AbortSignal.timeout(60_000) })
       if (!res.ok) throw new Error(`HTTP ${res.status} from ${new URL(url).host}`)
       const json = (await res.json()) as T & { error?: { message?: string } }
       if (json && typeof json === 'object' && 'error' in json && json.error) throw new Error(json.error.message ?? 'service error')
@@ -137,6 +139,21 @@ async function assessed2026(parcelIds: string[]): Promise<Map<string, number>> {
   )
 }
 
+/**
+ * Building types in the 2023 parcel file, by lot and unit. On a condo lot the
+ * file repeats one unit's record, so a unit's type is known only when it is that one.
+ */
+async function types2023(pins: string[]): Promise<Map<string, string>> {
+  const pages = await inParallel(chunks([...new Set(pins)], 60), (some) =>
+    getJSON<{ features: { attributes: Row }[]; exceededTransferLimit?: boolean }>(
+      `${BUILDING_TYPES}/query`,
+      new URLSearchParams({ where: `PIN_1 IN (${some.map((p) => `'${p}'`).join(',')})`, outFields: 'PIN_1,Unit,Building_T', returnDistinctValues: 'true', returnGeometry: 'false', f: 'json' }),
+    ),
+  )
+  if (pages.some((p) => p.exceededTransferLimit)) throw new Error('The 2023 parcel file returned only part of the building types')
+  return new Map(pages.flatMap((p) => p.features).map(({ attributes: r }) => [`${text(r.PIN_1)}/${text(r.Unit)}`, text(r.Building_T)]))
+}
+
 const text = (v: Row[string]) => (v === null || v === undefined ? '' : String(v).trim())
 const num = (v: Row[string]) => {
   const n = Number(text(v).replace(/[$,]/g, ''))
@@ -192,7 +209,17 @@ console.log(`  ${transfers.length} commercial transfers since ${COMPS_SINCE}, ${
 const wanted = new Set(priced.flatMap((r) => [r, ...siblings(r).filter((s) => !samePlat(r, s))]).map((r) => Number(r.OBJECTID)))
 const pricedIds = priced.map((r) => text(r.PROPID))
 const years = Object.keys(TAX_ROLLS).map(Number)
-const [shapes, values2026, ...rolls] = await Promise.all([outlines([...wanted]), assessed2026(pricedIds), ...years.map((y) => rollOwners(y, pricedIds))])
+const [shapes, values2026, onFile2023, ...rolls] = await Promise.all([
+  outlines([...wanted]),
+  assessed2026(pricedIds),
+  types2023([...priced, ...validRows].map((r) => text(r.PIN))),
+  ...years.map((y) => rollOwners(y, pricedIds)),
+])
+/** The city's building type for a sale, newest record first. */
+const cityType = (id: string, r: Row): CityBuildingType | undefined => {
+  const [listed, filed] = [buildingTypes.get(id), onFile2023.get(`${text(r.PIN)}/${text(r.UnitNum)}`)]
+  return listed ? { type: listed, year: 2024 } : filed ? { type: filed, year: 2023 } : undefined
+}
 
 const addressOf = (r: Row) => text(r.ParcAddress) || `Parcel ${text(r.PROPID)}`
 const roundPoint = (p: readonly number[] | undefined) => p && ([Math.round(p[0] * 1e6) / 1e6, Math.round(p[1] * 1e6) / 1e6] as [number, number])
@@ -208,7 +235,7 @@ const candidates = transfers.map((r): Candidate => {
   const shape = shapes.get(Number(r.OBJECTID))
   const useCode = text(r.MuniUseCode)
   const id = `${parcelId}@${saleDate}`
-  const { group, typedBy } = compGroup(useCode, lot?.osm, buildingTypes.get(id))!
+  const { group, typedBy, conflict: typeConflict } = compGroup(useCode, lot?.osm, cityType(id, r))!
   const isPriced = num(r.SalePrice) >= NOMINAL_PRICE
   const point = lot?.point ?? (shape && interiorPoint(shape))
   const optional = {
@@ -259,7 +286,7 @@ const candidates = transfers.map((r): Candidate => {
     ...defined(optional),
     retrievedAt,
   }
-  return { sale, signals, cityCode: cityCodes.get(id), assessed2026: values2026.get(parcelId), sellerFound }
+  return { sale, signals, cityCode: cityCodes.get(id), typeConflict, assessed2026: values2026.get(parcelId), sellerFound }
 })
 
 // Valid sales on the city's 2024 list that the parcel layer no longer shows as commercial, on the list's own figures.
@@ -269,8 +296,9 @@ for (const r of validRows) {
   const id = listId(r)
   const useCode = text(r.Primary_LUC).split(' - ')[0]
   const lot = lots.get(text(r.PIN))
-  const typed = compGroup(useCode, lot?.osm, buildingTypes.get(id))
+  const typed = compGroup(useCode, lot?.osm, cityType(id, r))
   if (!typed || cityCodes.get(id) !== 'valid' || inLayer.has(id) || !listDay(r).startsWith(CITY_LIST_YEAR)) continue
+  const { conflict: typeConflict, ...type } = typed
   const now = parcels.get(text(r.PROPID))
   // The list's deed columns come from the parcel record, so they are this sale's only when the dates agree.
   const deedIsThisSale = r.SaleDate ? isoDay(Number(r.SaleDate)) === listDay(r) : false
@@ -280,7 +308,7 @@ for (const r of validRows) {
       parcelId: text(r.PROPID),
       pin: text(r.PIN),
       address: addressOf(r),
-      ...typed,
+      ...type,
       origin: 'city-2024-list',
       useCode,
       saleDate: listDay(r),
@@ -288,7 +316,7 @@ for (const r of validRows) {
       grossSF: Math.round(num(r.GrBldgArea)),
       ...defined({
         unit: text(r.UnitNum) || undefined,
-        units: unitsOf(typed.group, r),
+        units: unitsOf(type.group, r),
         yearBuilt: builtIn(r),
         book: (deedIsThisSale && text(r.LastBook)) || undefined,
         page: (deedIsThisSale && text(r.LastPage)) || undefined,
@@ -299,6 +327,7 @@ for (const r of validRows) {
     },
     signals: NO_SIGNALS,
     cityCode: 'valid',
+    typeConflict,
     residentialNow: decodeLandUse(text(now?.MuniUseCode))?.category === 'residential',
   })
 }
@@ -327,6 +356,7 @@ const snapshot: CompsSnapshot = {
     sources: [
       { name: 'City of Providence ArcGIS Online – Parcels with CAMA (Parcel_Zoning_FL)', url: PARCELS },
       { name: 'City of Providence ArcGIS Online – 2024 valid sales (Parcels_wCAMA_Valid_Sales_2024_Reval)', url: VALID_SALES },
+      { name: 'City of Providence ArcGIS Online – building types, January 2023 (Parcels_with_NBHD_Codes)', url: BUILDING_TYPES },
       ...years.map((y) => ({ name: `City of Providence Open Data – ${y} Property Tax Roll`, url: `https://data.providenceri.gov/resource/${TAX_ROLLS[y]}.json` })),
       { name: 'OpenStreetMap contributors (ODbL), via the citywide snapshot', url: 'https://www.openstreetmap.org/copyright' },
     ],
