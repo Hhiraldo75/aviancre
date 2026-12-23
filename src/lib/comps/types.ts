@@ -1,0 +1,98 @@
+import type { ISODate, LngLat, SF, USD } from '../../types'
+import type { SnapshotSource } from '../citywide/types'
+import type { CompsCoverage } from './report'
+
+/**
+ * Real Providence sales (`public/data/comps/sales.json`), as `npm run
+ * comps:refresh` pulled them from the city's parcel layer. Owner, buyer and
+ * seller names are never part of these records.
+ */
+
+/** Which comps a sale is listed with. Providence's codes don't separate office from retail. */
+export type CompGroup = 'office' | 'retail' | 'industrial' | 'multifamily' | 'mixed-use' | 'commercial-untyped'
+
+/**
+ * How far a sale has been checked:
+ * - city-verified: the assessor coded it a valid sale (2024 only, the one year published)
+ * - passed-checks: passed our rules; the city has published no code for its year
+ * - not-on-2024-list: passed our rules, but it's a 2024 sale the city's list leaves out (never in a median)
+ * - approved: outside our price range, then approved by the analyst (`src/data/compReviews.ts`)
+ */
+export type CompCheck = 'city-verified' | 'passed-checks' | 'not-on-2024-list' | 'approved'
+
+export interface CompSale {
+  /** Parcel id and sale date: `020-0070-0000@2024-03-19`. */
+  id: string
+  /** City property id: plat-lot-unit, zero-padded. */
+  parcelId: string
+  pin: string
+  address: string
+  unit?: string
+  group: CompGroup
+  /** City use code, e.g. "06" or "03-610" (see `decodeLandUse`). */
+  useCode: string
+  saleDate: ISODate
+  price: USD
+  /** The city's current gross building area, not the size at the sale and not rentable SF. */
+  grossSF: SF
+  units?: number
+  yearBuilt?: number
+  /** The city's current assessed value; left out when the layer has none. */
+  assessed?: USD
+  /** Price ÷ current assessed value. */
+  ratio?: number
+  /** Deed book and page in the city's land records. */
+  book?: string
+  page?: string
+  check: CompCheck
+  neighborhood?: string
+  point?: LngLat
+  retrievedAt: ISODate
+}
+
+/** Why a sale waits for the analyst instead of counting. */
+export type ReviewReason = 'below-range' | 'above-range' | 'no-assessed-value'
+
+export type ReviewSale = Omit<CompSale, 'check'> & { reason: ReviewReason }
+
+export interface CompsSnapshot {
+  meta: {
+    credit: string
+    retrievedAt: ISODate
+    /** When the city last edited the parcel layer. */
+    layerEditedAt?: ISODate
+    sources: SnapshotSource[]
+    coverage: CompsCoverage
+  }
+  sales: CompSale[]
+  /** Kept out of every list and median until approved. */
+  review: ReviewSale[]
+}
+
+/** The analyst's decision on a sale in the needs-review list. */
+export interface CompReview {
+  /** The sale's id. */
+  id: string
+  decision: 'approve' | 'reject'
+  decidedAt: ISODate
+  note?: string
+}
+
+export interface MedianStat {
+  count: number
+  /** Null with fewer than `MIN_FOR_MEDIAN` sales. */
+  median: number | null
+}
+
+export interface GroupStats {
+  /** Every sale listed in the group, including those left out of the medians. */
+  listed: number
+  notOn2024List: number
+  /** Price per gross building SF. */
+  cityVerified: MedianStat
+  /** City-verified, passed our checks and approved. */
+  combined: MedianStat
+  /** Price per unit, apartments only. */
+  perUnit?: { cityVerified: MedianStat; combined: MedianStat }
+}
+
